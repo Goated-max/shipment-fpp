@@ -49,6 +49,7 @@ func _ready() -> void:
     cs.position.y = 0.9
     add_child(cs)
     model = Node3D.new()
+    model.scale = Vector3.ONE * Main.FIG_SCALE
     add_child(model)
     var skin := _mat(Color(0.82, 0.62, 0.48))
     var oliv := _mat(Color(0.29, 0.36, 0.16))

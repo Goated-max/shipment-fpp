@@ -11,6 +11,7 @@ var tpitch := 0.0
 var head: Node3D
 
 func setup(col: Color) -> void:
+    scale = Vector3.ONE * Main.FIG_SCALE
     var body := _mat(col)
     var dark := _mat(col.darkened(0.45))
     var skin := _mat(Color(0.82, 0.62, 0.48))

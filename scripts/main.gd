@@ -170,22 +170,22 @@ func _sph(o: Vector3, d: Vector3, c: Vector3, r: float) -> float:
 
 func _hit_figure(o: Vector3, d: Vector3, p: Vector3, maxt: float) -> Dictionary:
     var out := {}
-    var t := _sph(o, d, p + Vector3(0, 1.62, 0), 0.2)
+    var k := FIG_SCALE
+    var t := _sph(o, d, p + Vector3(0, 1.62 * k, 0), 0.2 * k)
     if t >= 0.0 and t < maxt:
         out = {"zone": "head", "t": t}
         maxt = t
     for y in [0.35, 0.75]:
-        t = _sph(o, d, p + Vector3(0, y, 0), 0.3)
+        t = _sph(o, d, p + Vector3(0, y * k, 0), 0.3 * k)
         if t >= 0.0 and t < maxt:
             out = {"zone": "lower", "t": t}
             maxt = t
-    t = _sph(o, d, p + Vector3(0, 1.15, 0), 0.3)
+    t = _sph(o, d, p + Vector3(0, 1.15 * k, 0), 0.3 * k)
     if t >= 0.0 and t < maxt:
         out = {"zone": "upper", "t": t}
         maxt = t
     return out
 
-# Analytic hit test against bots and networked opponents.
 func bot_ray(o: Vector3, d: Vector3, maxt: float) -> Dictionary:
     var best := {}
     var bt := maxt
@@ -443,6 +443,7 @@ func _spark(p: Vector3, n: Vector3) -> void:
 
 
 # ---------- match: timer, kill goal, score, deaths, summary (offline practice) ----------
+const FIG_SCALE := 1.12   # size of bot and player figures (1.0 = original); hit areas scale with it
 const MATCH_TIME := 180.0
 const KILL_GOAL := 20
 var mui: MatchUI
