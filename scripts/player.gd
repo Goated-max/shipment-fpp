@@ -380,10 +380,10 @@ func _weapon(dt: float, sliding: bool) -> void:
     var rx := 0.45 * sp_t * (1.0 - a)
     var ry := -0.5 * sp_t * (1.0 - a)
     var rz := 0.0
-    y += sin(t * 1.4) * 0.002 - sw_off
+    y += (sin(t * 1.4) * 0.002 - sw_off) * (1.0 - a)
     kick = lerpf(kick, 0.0, 1.0 - exp(-20.0 * dt))
-    z += kick * 0.045 * (1.0 - 0.5 * a)
-    rx += kick * 0.035
+    z += kick * 0.045 * (1.0 - 0.5 * a) * (1.0 - a)
+    rx += kick * 0.035 * (1.0 - a)
     if sliding:
         y += 0.03 * (1.0 - a)
         z -= 0.05 * (1.0 - a)
@@ -445,6 +445,7 @@ func _shoot() -> void:
     var org := cam.global_position
     var counted := false
     var traced := false
+    var trace_from := muzzle.global_position if ads_t < 0.5 else org - cam.global_transform.basis.z * 0.6
     for i in pellets:
         var d := cam.global_transform.basis * Vector3((randf() - 0.5) * 2.0 * s, (randf() - 0.5) * 2.0 * s, -1.0).normalized()
         var wr: Dictionary = main.world_ray(org, org + d * rng)
@@ -462,7 +463,7 @@ func _shoot() -> void:
         elif not wr.is_empty() and i < 3:
             main.impact(wr["position"], wr["normal"])
         if not traced:
-            main.spawn_tracer(muzzle.global_position, end)
+            main.spawn_tracer(trace_from, end)
             traced = true
     main.play("shot", 0.8)
     flash_mesh.visible = true
