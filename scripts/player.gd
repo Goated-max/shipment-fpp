@@ -690,6 +690,7 @@ func _build_lmg_model() -> void:
     var pl := _mat(Color(0.09, 0.1, 0.11))
     var tanm := _mat(Color(0.72, 0.6, 0.38))
     _box(gun, Vector3(0.09, 0.1, 0.34), Vector3(0, 0.03, 0.0), gm)
+    _rpart("charge", _box(gun, Vector3(0.02, 0.03, 0.05), Vector3(0.0, 0.095, 0.04), gm))   # charging handle
     _box(gun, Vector3(0.075, 0.075, 0.3), Vector3(0, 0.03, -0.3), pl)
     _box(gun, Vector3(0.03, 0.03, 0.2), Vector3(0, 0.03, -0.6), gm)
     _box(gun, Vector3(0.012, 0.13, 0.012), Vector3(-0.03, -0.07, -0.56), pl)
@@ -945,6 +946,69 @@ func _pose_smg(p: float) -> Vector3:
     var slap := _hold(t, 1.12, 1.2, 1.25, 1.32)
     return Vector3(0.07 * slap, 0, 0.1 * _hold(t, 0.0, 0.25, 0.6, 1.15))
 
+# A world piece that falls to the ground and stays for 10 seconds.
+func _drop_world_part(sz: Vector3, col: Color, rot: Vector3, pos: Vector3) -> void:
+    var d := MeshInstance3D.new()
+    var bm := BoxMesh.new()
+    bm.size = sz
+    d.mesh = bm
+    d.material_override = _mat(col)
+    main.add_child(d)
+    d.global_transform = Transform3D(Basis.from_euler(rot), pos)
+    _free_later(d)
+
+# WARDEN (LMG) reload, 3.0 s: the left hand struggles to pull the side ammo box out, the box drops,
+# a fresh box goes in, and the left hand pulls the charging handle back.
+func _pose_lmg(p: float) -> Vector3:
+    var t := p * 3.0
+    var A: Vector3 = rrest["ammo"][0]         # ammo box in the right-side slot
+    var R: Vector3 = rrest["lglove"][0]       # left hand at the forward grip
+    var F: Vector3 = (rrest["larm"][0] as Vector3) - R
+    var G := Vector3(0.04, -0.03, -0.02)      # hand reaches across to the box
+    var O := G + Vector3(0.20, -0.02, 0.0)    # box pulled fully out
+    var B := Vector3(0.05, -0.95, 0.2)        # hand drops to the body, out of view
+    var H := Vector3(-0.03, 0.11, 0.03)       # hand grips the charging handle
+    var Z := Vector3(0.0, 0.0, 0.10)          # how far the handle is pulled back
+    var D := A - G                            # box offset while held
+    # struggle shake, strong on both pulls
+    var amp := 0.006 * _hold(t, 0.40, 0.50, 0.70, 0.78) + 0.012 * _hold(t, 0.85, 0.95, 1.10, 1.20)
+    var shake := Vector3(sin(t * 38.0), cos(t * 31.0) * 0.6, sin(t * 27.0) * 0.3) * amp
+    var gt := [0.0, 0.40, 0.75, 0.85, 1.20, 1.45, 1.70, 2.05, 2.25, 2.30, 2.45, 2.55, 2.60, 2.75, 3.0]
+    var gv := [R, G, G, G, O, O, B, G, H, H, H + Z, H + Z, H + Z, R, R]
+    var hand := _keys(t, gt, gv) + shake
+    (rparts["lglove"] as Node3D).position = hand
+    (rparts["larm"] as Node3D).position = hand + F
+    _move("charge", t, 2.30, 2.45, 2.55, 2.70, Z)
+    var g := gun.global_transform
+    var box: Node3D = rparts["ammo"]
+    var rel := g * (O + D)                    # where the box is when the hand lets go
+    if t < 0.40:
+        box.position = A
+    elif t < 0.75:
+        box.position = hand + D + Vector3(0.04 * _hold(t, 0.45, 0.55, 0.60, 0.75), 0.0, 0.0)   # first pull: out a little, slips back
+    elif t < 1.20:
+        box.position = hand + D                                                                # second pull: moves with the hand
+    elif t < 1.45:
+        var u := clampf((t - 1.20) / 0.25, 0.0, 1.0)
+        var fall := Vector3(rel.x, lerpf(rel.y, main.ground_height(rel.x, rel.z) + 0.06, u * u), rel.z)
+        box.position = g.affine_inverse() * fall                                               # drops straight down
+    elif t < 1.70:
+        box.position = A
+    elif t < 2.05:
+        box.position = hand + D                                                                # fresh box comes up
+    else:
+        box.position = A
+    _vis("ammo", t < 1.45 or t >= 1.70)
+    if t >= 1.45 and not mag_dropped:
+        mag_dropped = true
+        _drop_world_part(Vector3(0.1, 0.12, 0.14), Color(0.72, 0.6, 0.38), Vector3.ZERO,
+                         Vector3(rel.x, main.ground_height(rel.x, rel.z) + 0.06, rel.z))
+    # the box clicks in and the gun jolts; the barrel lifts on each pull and rolls on the second
+    var pull1 := _hold(t, 0.40, 0.50, 0.70, 0.78)
+    var pull2 := _hold(t, 0.85, 0.95, 1.10, 1.20)
+    var jolt := _hold(t, 2.05, 2.10, 2.14, 2.18)
+    return Vector3(-0.08 * pull1 - 0.06 * pull2 + 0.03 * jolt, 0.0, 0.04 * pull1 + 0.10 * pull2)
+
 func _reload_pose(p: float) -> Vector3:
     match cur:
         "pistol":
@@ -953,8 +1017,7 @@ func _reload_pose(p: float) -> Vector3:
         "smg":
             return _pose_smg(p)
         "lmg":
-            _move("ammo", p, 0.0, 0.35, 0.6, 0.95, Vector3(0.25, 0, 0))
-            return Vector3(-0.2 * _hold(p, 0.0, 0.35, 0.6, 0.95), 0, 0)
+            return _pose_lmg(p)
         "sniper":
             _move("mag", p, 0.0, 0.25, 0.7, 0.9, Vector3(0, -0.2, 0.0))
             _move("bolt", p, 0.3, 0.38, 0.42, 0.5, Vector3(0, 0, 0.1))
