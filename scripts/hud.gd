@@ -849,6 +849,7 @@ func _build_menu_death() -> void:
     _build_mapsel()
     _build_pause()
     _build_scope()
+    _build_reload()
 
 # ---------- layout (position + scale per element, saved to user://) ----------
 func _rect(id: String) -> Rect2:
@@ -1056,6 +1057,42 @@ func set_scope(on: bool) -> void:
     scope_ov.visible = on
     if on:
         scope_ov.queue_redraw()
+
+var reload_box: VBoxContainer
+var reload_bar: ProgressBar
+
+# A clear "RELOADING" sign with a progress bar, above the bottom of the screen.
+func _build_reload() -> void:
+    reload_box = VBoxContainer.new()
+    reload_box.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+    reload_box.offset_left = -160.0
+    reload_box.offset_right = 160.0
+    reload_box.offset_top = -190.0
+    reload_box.offset_bottom = -150.0
+    reload_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    root.add_child(reload_box)
+    var lbl := Label.new()
+    lbl.text = "RELOADING"
+    lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    lbl.add_theme_font_size_override("font_size", 22)
+    lbl.add_theme_color_override("font_color", Color(1, 0.8, 0.2))
+    lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    reload_box.add_child(lbl)
+    reload_bar = ProgressBar.new()
+    reload_bar.min_value = 0.0
+    reload_bar.max_value = 1.0
+    reload_bar.show_percentage = false
+    reload_bar.custom_minimum_size = Vector2(320, 14)
+    reload_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    reload_box.add_child(reload_bar)
+    reload_box.hide()
+
+func set_reload(on: bool, f := 0.0) -> void:
+    if reload_box == null:
+        return
+    reload_box.visible = on
+    if on:
+        reload_bar.value = f
 
 func _deploy() -> void:
     menu.hide()

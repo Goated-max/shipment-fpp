@@ -9,10 +9,11 @@ const JUMP_V := 9.0
 const SLIDE_T := 0.95
 const SLIDE_V := 11.5
 const MAX_GREN := 2
+const VIEW_SCALE := 1.2   # size of the first-person arms and gun (1.0 = original)
 const PRIMARIES := ["assault", "smg", "lmg", "sniper", "shotgun", "marksman"]
 const WEAPONS := {
     "assault": {"name": "VANGUARD", "cat": "Assault", "mag": 30, "max": 120, "rate": 0.085, "auto": true, "spread": 0.012, "dmg": 1.0, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.1, -0.21), "move": 0.9, "ads_speed": 9.0},
-    "smg": {"name": "VIPER", "cat": "SMG", "mag": 30, "max": 120, "rate": 0.07, "auto": true, "spread": 0.012, "dmg": 0.83, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.1, -0.21), "move": 1.05, "ads_speed": 13.0, "fo_start": 15.0, "fo_end": 45.0},
+    "smg": {"name": "VIPER", "cat": "SMG", "mag": 30, "max": 120, "rate": 0.07, "auto": true, "spread": 0.012, "dmg": 0.83, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.1, -0.21), "move": 1.05, "ads_speed": 13.0, "fo_start": 15.0, "fo_end": 45.0, "reload": 1.6},
     "lmg": {"name": "WARDEN", "cat": "LMG", "mag": 100, "max": 200, "rate": 0.09, "auto": true, "spread": 0.016, "dmg": 1.1, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.1, -0.21), "move": 0.8, "ads_speed": 6.5, "recoil": 1.3, "reload": 3.0, "fo_start": 25.0, "fo_end": 70.0},
     "sniper": {"name": "LONGSHOT", "cat": "Sniper", "mag": 5, "max": 5, "rate": 0.5, "auto": false, "spread": 0.004, "dmg": 1.0, "zdmg": {"upper": 96.0, "head": 96.0, "lower": 90.0}, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.12, 0.0), "move": 0.85, "ads_move": 0.4, "ads_speed": 4.5, "recoil": 0.5, "reload": 2.5},
     "shotgun": {"name": "BREACHER", "cat": "Shotgun", "mag": 6, "max": 24, "rate": 0.8, "auto": false, "spread": 0.0, "pellets": 12, "pspread": 0.06, "range": 25.0, "dmg": 1.0, "zdmg": {"upper": 9.0, "head": 12.0, "lower": 5.0}, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.1, -0.21), "move": 1.0, "recoil": 1.4, "reload": 3.0, "fo_start": 6.0, "fo_end": 16.0},
@@ -121,6 +122,7 @@ func _box(par: Node3D, sz: Vector3, pos: Vector3, m: Material) -> MeshInstance3D
 func _build_gun() -> void:
     gun = Node3D.new()
     cam.add_child(gun)
+    gun.scale = Vector3.ONE * VIEW_SCALE
     _reset_slots()
 
 func _build_rifle_model() -> void:
@@ -358,6 +360,10 @@ func _weapon(dt: float, sliding: bool) -> void:
     var a := ads_t
     var hip: Vector3 = WEAPONS[cur]["hip"]
     var adsp: Vector3 = WEAPONS[cur]["ads"]
+    if cur == "sniper":
+        adsp = Vector3(0.0, -0.12 * VIEW_SCALE, -0.1 + 0.102 * VIEW_SCALE)
+    elif cur == "marksman":
+        adsp = Vector3(0.0, -0.11 * VIEW_SCALE, -0.1 + 0.012 * VIEW_SCALE)
     var scoped := cur == "sniper" or cur == "marksman"
     for n in scope_body:
         n.visible = not (scoped and ads_t > 0.6)
@@ -381,6 +387,7 @@ func _weapon(dt: float, sliding: bool) -> void:
     if reloading:
         reload_t += dt
         rrot = _reload_pose(clampf(reload_t / rtime, 0.0, 1.0))
+        hud.set_reload(true, clampf(reload_t / rtime, 0.0, 1.0))
         if reload_t >= rtime:
             var n := mini(int(WEAPONS[cur]["mag"]) - mag, reserve)
             mag += n
@@ -389,6 +396,7 @@ func _weapon(dt: float, sliding: bool) -> void:
             hud.set_ammo(mag, reserve)
     else:
         _reset_parts()
+        hud.set_reload(false)
     rx += rrot.x
     ry += rrot.y
     rz += rrot.z
@@ -559,8 +567,8 @@ func _build_pistol_model() -> void:
 func _hands(fore_z: float) -> void:
     var glove := _mat(Color(0.09, 0.1, 0.12))
     var sleeve := _mat(Color(0.27, 0.33, 0.18))
-    _box(gun, Vector3(0.09, 0.09, 0.16), Vector3(-0.02, -0.07, fore_z), glove)
-    _box(gun, Vector3(0.1, 0.1, 0.34), Vector3(-0.09, -0.16, fore_z + 0.24), sleeve)
+    _rpart("lglove", _box(gun, Vector3(0.09, 0.09, 0.16), Vector3(-0.02, -0.07, fore_z), glove))
+    _rpart("larm", _box(gun, Vector3(0.1, 0.1, 0.34), Vector3(-0.09, -0.16, fore_z + 0.24), sleeve))
     _box(gun, Vector3(0.09, 0.1, 0.1), Vector3(0.0, -0.1, 0.12), glove)
     _box(gun, Vector3(0.1, 0.1, 0.3), Vector3(0.08, -0.18, 0.3), sleeve)
 
@@ -588,6 +596,7 @@ func _build_smg_model() -> void:
     _box(gun, Vector3(0.034, 0.034, 0.2), Vector3(0, 0.03, -0.3), pl)
     _box(gun, Vector3(0.05, 0.02, 0.2), Vector3(0, 0.07, -0.12), gm)
     _rpart("mag", _box(gun, Vector3(0.03, 0.22, 0.05), Vector3(0, -0.11, 0.0), pl))
+    _rpart("spare", _box(gun, Vector3(0.03, 0.22, 0.05), Vector3(-0.2, -0.2, -0.3), pl))
     _box(gun, Vector3(0.04, 0.12, 0.05), Vector3(0, -0.09, 0.14), pl)
     _box(gun, Vector3(0.04, 0.05, 0.14), Vector3(0, 0.0, 0.26), tanm)
     _hands(-0.36)
@@ -798,10 +807,10 @@ func _land_point() -> Vector3:
     return Vector3(p.x, main.ground_height(p.x, p.z) + 0.1, p.z)
 
 # The thrown magazine stays in the world for 10 seconds, then goes away.
-func _drop_world_mag() -> void:
+func _drop_world_mag(sz := Vector3(0.034, 0.2, 0.05)) -> void:
     var d := MeshInstance3D.new()
     var bm := BoxMesh.new()
-    bm.size = Vector3(0.034, 0.2, 0.05)
+    bm.size = sz
     d.mesh = bm
     d.material_override = _mat(Color(0.09, 0.1, 0.11))
     main.add_child(d)
@@ -813,14 +822,44 @@ func _free_later(d: Node3D) -> void:
     if is_instance_valid(d):
         d.queue_free()
 
+# VIPER (SMG) reload, 1.6 s: pull the magazine, throw it, fetch a fresh one from the body, seat it with a slap.
+func _pose_smg(p: float) -> Vector3:
+    var t := p * 1.6
+    var M: Vector3 = rrest["mag"][0]         # magazine in the well
+    var Rg: Vector3 = rrest["lglove"][0]     # left hand at the forward grip
+    var F: Vector3 = (rrest["larm"][0] as Vector3) - Rg
+    var G := Vector3(-0.035, -0.13, -0.01)   # left hand on the magazine
+    var P := Vector3(-0.035, -0.28, 0.02)    # hand pulls the magazine down
+    var T := Vector3(-0.22, -0.18, -0.45)    # hand flings the magazine forward-left
+    var B := Vector3(0.05, -0.95, 0.2)       # hand drops to the body, out of view
+    var D := M - G                           # magazine offset while held
+    var gt := [0.0, 0.25, 0.40, 0.60, 0.85, 1.15, 1.30, 1.60]
+    var gv := [Rg, G, P, T, B, G, G, Rg]
+    var av := []
+    for v in gv:
+        av.append(v + F)
+    _abs_keys("lglove", t, gt, gv)
+    _abs_keys("larm", t, gt, av)
+    var ph := P + D
+    var land := gun.global_transform.affine_inverse() * throw_land
+    var apex := (land + ph) * 0.5 + Vector3(0, 0.25, 0)
+    _abs_keys("mag", t, [0.0, 0.25, 0.40, 0.50, 0.60, 1.30, 1.60], [M, M, ph, apex, land, M, M])
+    _vis("mag", t < 0.60 or t >= 1.30)
+    if t >= 0.60 and not mag_dropped:
+        mag_dropped = true
+        _drop_world_mag(Vector3(0.03, 0.22, 0.05))
+    _abs_keys("spare", t, [0.0, 0.85, 1.15, 1.30, 1.60], [B + D, B + D, M, M, M])
+    _vis("spare", t >= 0.85 and t < 1.30)
+    var slap := _hold(t, 1.12, 1.2, 1.25, 1.32)
+    return Vector3(0.07 * slap, 0, 0.1 * _hold(t, 0.0, 0.25, 0.6, 1.15))
+
 func _reload_pose(p: float) -> Vector3:
     match cur:
         "pistol":
             _move("mag", p, 0.0, 0.25, 0.6, 0.9, Vector3(0, -0.2, 0.0))
             return Vector3(0, 0, 0.15 * _hold(p, 0.0, 0.25, 0.6, 0.9))
         "smg":
-            _move("mag", p, 0.0, 0.15, 0.5, 0.6, Vector3(0, -0.25, 0.0))
-            return Vector3(0.08 * _hold(p, 0.55, 0.65, 0.7, 0.8), 0, 0)
+            return _pose_smg(p)
         "lmg":
             _move("ammo", p, 0.0, 0.35, 0.6, 0.95, Vector3(0.25, 0, 0))
             return Vector3(-0.2 * _hold(p, 0.0, 0.35, 0.6, 0.95), 0, 0)
