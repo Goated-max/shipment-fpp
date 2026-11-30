@@ -373,8 +373,7 @@ func _weapon(dt: float, sliding: bool) -> void:
     elif cur == "assault":
         adsp = Vector3(0.0, -0.09 * VIEW_SCALE, -0.12 - 0.12 * VIEW_SCALE)
     elif cur == "lmg":
-        # the charging handle is the sight: it sits on the crosshair line, 0.25 m from the eye
-        adsp = Vector3(0.05 * VIEW_SCALE, -0.04 * VIEW_SCALE, -0.25 - 0.04 * VIEW_SCALE)
+        adsp = Vector3(0.0, -0.24, -0.5)
     var scoped := cur == "sniper" or cur == "marksman"
     for n in scope_body:
         n.visible = not (scoped and ads_t > 0.6)
