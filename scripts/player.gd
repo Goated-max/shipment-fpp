@@ -626,9 +626,9 @@ func _joint(pos: Vector3, r: float, m: Material) -> MeshInstance3D:
     return mi
 
 # The left hand: one node holding the palm and thumb, so it moves as a single piece.
-func _build_left_hand(glove: Material) -> void:
+func _build_left_hand(glove: Material, fz := -0.42) -> void:
     var hand := Node3D.new()
-    hand.position = Vector3(-0.02, -0.07, -0.42)
+    hand.position = Vector3(-0.02, -0.07, fz)
     gun.add_child(hand)
     _box(hand, Vector3(0.09, 0.09, 0.16), Vector3.ZERO, glove)
     _box(hand, Vector3(0.03, 0.03, 0.07), Vector3(0.05, 0.035, 0.02), glove)
@@ -649,9 +649,17 @@ func _update_arms() -> void:
     var w: Vector3 = (rparts["lglove"] as Node3D).position
     _limb_set(arm_nodes["larm"], ARM_BACK_L, w)
 
-func _hands(fore_z: float) -> void:
+func _hands(fore_z: float, one_piece := false) -> void:
     var glove := _mat(Color(0.09, 0.1, 0.12))
     var sleeve := _mat(Color(0.27, 0.33, 0.18))
+    if one_piece:
+        _build_left_hand(glove, fore_z)
+        arm_nodes["larm"] = _limb_new(sleeve, 0.05)
+        _update_arms()
+        _box(gun, Vector3(0.09, 0.1, 0.1), Vector3(0.0, -0.1, 0.12), glove)
+        var ra := _limb_new(sleeve, 0.05)
+        _limb_set(ra, ARM_BACK_R, RIGHT_WRIST)
+        return
     _rpart("lglove", _box(gun, Vector3(0.09, 0.09, 0.16), Vector3(-0.02, -0.07, fore_z), glove))
     _rpart("larm", _box(gun, Vector3(0.1, 0.1, 0.34), Vector3(-0.09, -0.16, fore_z + 0.24), sleeve))
     _box(gun, Vector3(0.09, 0.1, 0.1), Vector3(0.0, -0.1, 0.12), glove)
@@ -684,7 +692,7 @@ func _build_smg_model() -> void:
     _rpart("spare", _box(gun, Vector3(0.03, 0.22, 0.05), Vector3(-0.2, -0.2, -0.3), pl))
     _box(gun, Vector3(0.04, 0.12, 0.05), Vector3(0, -0.09, 0.14), pl)
     _box(gun, Vector3(0.04, 0.05, 0.14), Vector3(0, 0.0, 0.26), tanm)
-    _hands(-0.36)
+    _hands(-0.36, true)
     _add_muzzle(-0.42, 0.03)
 
 # WARDEN LMG: heavy receiver, shrouded barrel, bipod and side ammo box.
@@ -701,7 +709,7 @@ func _build_lmg_model() -> void:
     _rpart("ammo", _box(gun, Vector3(0.1, 0.12, 0.14), Vector3(0.07, -0.01, 0.0), tanm))
     _box(gun, Vector3(0.04, 0.12, 0.05), Vector3(0, -0.1, 0.12), pl)
     _box(gun, Vector3(0.05, 0.08, 0.22), Vector3(0, -0.01, 0.32), pl)
-    _hands(-0.42)
+    _hands(-0.42, true)
     _add_muzzle(-0.72, 0.03)
 
 # See-through lens glass.
@@ -923,7 +931,6 @@ func _pose_smg(p: float) -> Vector3:
     var t := p * 1.6
     var M: Vector3 = rrest["mag"][0]         # magazine in the well
     var Rg: Vector3 = rrest["lglove"][0]     # left hand at the forward grip
-    var F: Vector3 = (rrest["larm"][0] as Vector3) - Rg
     var G := Vector3(-0.035, -0.13, -0.01)   # left hand on the magazine
     var P := Vector3(-0.035, -0.28, 0.02)    # hand pulls the magazine down
     var T := Vector3(-0.22, -0.18, -0.45)    # hand flings the magazine forward-left
@@ -931,11 +938,7 @@ func _pose_smg(p: float) -> Vector3:
     var D := M - G                           # magazine offset while held
     var gt := [0.0, 0.25, 0.40, 0.60, 0.85, 1.15, 1.30, 1.60]
     var gv := [Rg, G, P, T, B, G, G, Rg]
-    var av := []
-    for v in gv:
-        av.append(v + F)
     _abs_keys("lglove", t, gt, gv)
-    _abs_keys("larm", t, gt, av)
     var ph := P + D
     var land := gun.global_transform.affine_inverse() * throw_land
     var apex := (land + ph) * 0.5 + Vector3(0, 0.25, 0)
@@ -966,7 +969,6 @@ func _pose_lmg(p: float) -> Vector3:
     var t := p * 3.0
     var A: Vector3 = rrest["ammo"][0]         # ammo box in the right-side slot
     var R: Vector3 = rrest["lglove"][0]       # left hand at the forward grip
-    var F: Vector3 = (rrest["larm"][0] as Vector3) - R
     var G := Vector3(0.04, -0.03, -0.02)      # hand reaches across to the box
     var O := G + Vector3(0.20, -0.02, 0.0)    # box pulled fully out
     var B := Vector3(0.05, -0.95, 0.2)        # hand drops to the body, out of view
@@ -980,7 +982,6 @@ func _pose_lmg(p: float) -> Vector3:
     var gv := [R, G, G, G, O, O, B, G, H, H, H + Z, H + Z, H + Z, R, R]
     var hand := _keys(t, gt, gv) + shake
     (rparts["lglove"] as Node3D).position = hand
-    (rparts["larm"] as Node3D).position = hand + F
     _move("charge", t, 2.30, 2.45, 2.55, 2.70, Z)
     var g := gun.global_transform
     var box: Node3D = rparts["ammo"]
