@@ -582,24 +582,22 @@ func _elbow(s: Vector3, w: Vector3, bend: Vector3) -> Vector3:
     var perp := (bend - dir * bend.dot(dir)).normalized()
     return s + dir * a + perp * h
 
-# A cylinder piece for an arm segment.
+# A box piece for an arm segment, so the arm keeps the blocky look of the hand.
 func _limb_new(m: Material, r: float) -> MeshInstance3D:
     var mi := MeshInstance3D.new()
-    var cm := CylinderMesh.new()
-    cm.top_radius = r
-    cm.bottom_radius = r
-    cm.radial_segments = 10
-    mi.mesh = cm
+    var bm := BoxMesh.new()
+    bm.size = Vector3(r * 2.0, 1.0, r * 2.0)
+    mi.mesh = bm
     mi.material_override = m
     mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     gun.add_child(mi)
     return mi
 
-# Stretches a limb piece so it runs from a to b.
+# Stretches a box piece so it runs exactly from a to b.
 func _limb_set(mi: MeshInstance3D, a: Vector3, b: Vector3) -> void:
-    var cm := mi.mesh as CylinderMesh
+    var bm := mi.mesh as BoxMesh
     var len := maxf(a.distance_to(b), 0.001)
-    cm.height = len
+    bm.size = Vector3(bm.size.x, len, bm.size.z)
     var dir := (b - a) / len
     var ref := Vector3.RIGHT if absf(dir.dot(Vector3.UP)) > 0.95 else Vector3.UP
     var x := ref.cross(dir).normalized()
@@ -607,15 +605,12 @@ func _limb_set(mi: MeshInstance3D, a: Vector3, b: Vector3) -> void:
     mi.basis = Basis(x, dir, z)
     mi.position = (a + b) * 0.5
 
-# A round joint, so bends look smooth.
+# A square block at the elbow, so the bend has no gap.
 func _joint(pos: Vector3, r: float, m: Material) -> MeshInstance3D:
     var mi := MeshInstance3D.new()
-    var sm := SphereMesh.new()
-    sm.radius = r
-    sm.height = r * 2.0
-    sm.radial_segments = 10
-    sm.rings = 6
-    mi.mesh = sm
+    var bm := BoxMesh.new()
+    bm.size = Vector3(r * 2.0, r * 2.0, r * 2.0)
+    mi.mesh = bm
     mi.material_override = m
     mi.position = pos
     mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -634,16 +629,16 @@ func _build_left_hand(glove: Material) -> void:
 # Both arms as connected pieces: upper arm, forearm and elbow joints, each ending inside its hand.
 func _build_arms(sleeve: Material) -> void:
     arm_nodes = {}
-    arm_nodes["lup"] = _limb_new(sleeve, 0.045)
-    arm_nodes["lfore"] = _limb_new(sleeve, 0.04)
-    arm_nodes["lelbow"] = _joint(ARM_SHOULDER_L, 0.045, sleeve)
+    arm_nodes["lup"] = _limb_new(sleeve, 0.05)
+    arm_nodes["lfore"] = _limb_new(sleeve, 0.045)
+    arm_nodes["lelbow"] = _joint(ARM_SHOULDER_L, 0.05, sleeve)
     _update_arms()
     var re := _elbow(ARM_SHOULDER_R, RIGHT_WRIST, ARM_BEND_R)
-    var ru := _limb_new(sleeve, 0.045)
+    var ru := _limb_new(sleeve, 0.05)
     _limb_set(ru, ARM_SHOULDER_R, re)
-    var rf := _limb_new(sleeve, 0.04)
+    var rf := _limb_new(sleeve, 0.045)
     _limb_set(rf, re, RIGHT_WRIST)
-    _joint(re, 0.045, sleeve)
+    _joint(re, 0.05, sleeve)
 
 # Keeps the left arm attached to the hand every frame, so the arm follows the hand through the reload.
 func _update_arms() -> void:
