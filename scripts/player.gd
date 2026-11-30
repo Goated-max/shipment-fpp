@@ -10,9 +10,14 @@ const SLIDE_T := 0.95
 const SLIDE_V := 11.5
 const MAX_GREN := 2
 const VIEW_SCALE := 1.2   # size of the first-person arms and gun (1.0 = original)
+const ARM_SHOULDER_L := Vector3(-0.42, -0.08, 0.42)
+const ARM_BEND_L := Vector3(-0.6, -0.8, -0.2)
+const ARM_SHOULDER_R := Vector3(0.42, -0.12, 0.42)
+const ARM_BEND_R := Vector3(0.5, -0.9, -0.1)
+const RIGHT_WRIST := Vector3(0.0, -0.1, 0.12)
 const PRIMARIES := ["assault", "smg", "lmg", "sniper", "shotgun", "marksman"]
 const WEAPONS := {
-    "assault": {"name": "VANGUARD", "cat": "Assault", "mag": 30, "max": 120, "rate": 0.085, "auto": true, "spread": 0.012, "dmg": 1.0, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.1, -0.21), "move": 0.9, "ads_speed": 9.0},
+    "assault": {"name": "VANGUARD", "cat": "Assault", "mag": 30, "max": 120, "rate": 0.085, "auto": true, "spread": 0.012, "dmg": 1.0, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.1, -0.21), "move": 0.9, "ads_speed": 9.0, "reload": 2.2},
     "smg": {"name": "VIPER", "cat": "SMG", "mag": 30, "max": 120, "rate": 0.07, "auto": true, "spread": 0.012, "dmg": 0.83, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.1, -0.21), "move": 1.05, "ads_speed": 13.0, "fo_start": 15.0, "fo_end": 45.0, "reload": 1.6},
     "lmg": {"name": "WARDEN", "cat": "LMG", "mag": 100, "max": 200, "rate": 0.09, "auto": true, "spread": 0.016, "dmg": 1.1, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.1, -0.21), "move": 0.8, "ads_speed": 6.5, "recoil": 1.3, "reload": 3.0, "fo_start": 25.0, "fo_end": 70.0},
     "sniper": {"name": "LONGSHOT", "cat": "Sniper", "mag": 5, "max": 5, "rate": 0.5, "auto": false, "spread": 0.004, "dmg": 1.0, "zdmg": {"upper": 96.0, "head": 96.0, "lower": 90.0}, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.12, 0.0), "move": 0.85, "ads_move": 0.4, "ads_speed": 4.5, "recoil": 0.5, "reload": 2.5},
@@ -143,10 +148,9 @@ func _build_rifle_model() -> void:
     _box(gun, Vector3(0.04, 0.02, 0.08), Vector3(0, 0.085, -0.12), gm)
     _box(gun, Vector3(0.066, 0.006, 0.06), Vector3(0, 0.125, -0.12), gm)
     _box(gun, Vector3(0.007, 0.007, 0.003), Vector3(0, 0.1, -0.09), _mat(Color(1, 0.16, 0.16), true))
-    _rpart("lglove", _box(gun, Vector3(0.09, 0.09, 0.16), Vector3(-0.02, -0.07, -0.42), glove))
-    _rpart("larm", _box(gun, Vector3(0.1, 0.1, 0.34), Vector3(-0.09, -0.16, -0.18), sleeve))
+    _build_left_hand(glove)
+    _build_arms(sleeve)
     _box(gun, Vector3(0.09, 0.1, 0.1), Vector3(0.0, -0.1, 0.12), glove)
-    _box(gun, Vector3(0.1, 0.1, 0.3), Vector3(0.08, -0.18, 0.3), sleeve)
     muzzle = Marker3D.new()
     muzzle.position = Vector3(0, 0.025, -0.88)
     gun.add_child(muzzle)
@@ -402,6 +406,7 @@ func _weapon(dt: float, sliding: bool) -> void:
     rz += rrot.z
     gun.position = Vector3(x, y, z)
     gun.rotation = Vector3(rx, ry, rz)
+    _update_arms()
     if bolt_t > 0.0 and rparts.has("bolt"):
         (rparts["bolt"] as Node3D).position = (rrest["bolt"][0] as Vector3) + Vector3(0, 0, 0.1 * sin(PI * (1.0 - bolt_t / 0.5)))
     if pump_t > 0.0 and not reloading and rparts.has("pump"):
@@ -525,6 +530,7 @@ func _clear_model() -> void:
     rparts.clear()
     rrest.clear()
     scope_body = []
+    arm_nodes = {}
     for c in gun.get_children():
         gun.remove_child(c)
         c.queue_free()
@@ -564,6 +570,91 @@ func _build_pistol_model() -> void:
     muzzle.add_child(flash_mesh)
 
 # Shared hands and forearms for the new models (same layout as the AR).
+# Two-bone arm: where the elbow sits between shoulder s and wrist w, bending toward 'bend'.
+func _elbow(s: Vector3, w: Vector3, bend: Vector3) -> Vector3:
+    var l1 := 0.45
+    var l2 := 0.5
+    var v := w - s
+    var d := clampf(v.length(), 0.05, l1 + l2 - 0.01)
+    var dir := v.normalized()
+    var a := (l1 * l1 - l2 * l2 + d * d) / (2.0 * d)
+    var h := sqrt(maxf(l1 * l1 - a * a, 0.0))
+    var perp := (bend - dir * bend.dot(dir)).normalized()
+    return s + dir * a + perp * h
+
+# A cylinder piece for an arm segment.
+func _limb_new(m: Material, r: float) -> MeshInstance3D:
+    var mi := MeshInstance3D.new()
+    var cm := CylinderMesh.new()
+    cm.top_radius = r
+    cm.bottom_radius = r
+    cm.radial_segments = 10
+    mi.mesh = cm
+    mi.material_override = m
+    mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    gun.add_child(mi)
+    return mi
+
+# Stretches a limb piece so it runs from a to b.
+func _limb_set(mi: MeshInstance3D, a: Vector3, b: Vector3) -> void:
+    var cm := mi.mesh as CylinderMesh
+    var len := maxf(a.distance_to(b), 0.001)
+    cm.height = len
+    var dir := (b - a) / len
+    var ref := Vector3.RIGHT if absf(dir.dot(Vector3.UP)) > 0.95 else Vector3.UP
+    var x := ref.cross(dir).normalized()
+    var z := x.cross(dir).normalized()
+    mi.basis = Basis(x, dir, z)
+    mi.position = (a + b) * 0.5
+
+# A round joint, so bends look smooth.
+func _joint(pos: Vector3, r: float, m: Material) -> MeshInstance3D:
+    var mi := MeshInstance3D.new()
+    var sm := SphereMesh.new()
+    sm.radius = r
+    sm.height = r * 2.0
+    sm.radial_segments = 10
+    sm.rings = 6
+    mi.mesh = sm
+    mi.material_override = m
+    mi.position = pos
+    mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    gun.add_child(mi)
+    return mi
+
+# The left hand: one node holding the palm and thumb, so it moves as a single piece.
+func _build_left_hand(glove: Material) -> void:
+    var hand := Node3D.new()
+    hand.position = Vector3(-0.02, -0.07, -0.42)
+    gun.add_child(hand)
+    _box(hand, Vector3(0.09, 0.09, 0.16), Vector3.ZERO, glove)
+    _box(hand, Vector3(0.03, 0.03, 0.07), Vector3(0.05, 0.035, 0.02), glove)
+    _rpart("lglove", hand)
+
+# Both arms as connected pieces: upper arm, forearm and elbow joints, each ending inside its hand.
+func _build_arms(sleeve: Material) -> void:
+    arm_nodes = {}
+    arm_nodes["lup"] = _limb_new(sleeve, 0.045)
+    arm_nodes["lfore"] = _limb_new(sleeve, 0.04)
+    arm_nodes["lelbow"] = _joint(ARM_SHOULDER_L, 0.045, sleeve)
+    _update_arms()
+    var re := _elbow(ARM_SHOULDER_R, RIGHT_WRIST, ARM_BEND_R)
+    var ru := _limb_new(sleeve, 0.045)
+    _limb_set(ru, ARM_SHOULDER_R, re)
+    var rf := _limb_new(sleeve, 0.04)
+    _limb_set(rf, re, RIGHT_WRIST)
+    _joint(re, 0.045, sleeve)
+
+# Keeps the left arm attached to the hand every frame, so the arm follows the hand through the reload.
+func _update_arms() -> void:
+    if arm_nodes.is_empty() or not rparts.has("lglove"):
+        return
+    var w: Vector3 = (rparts["lglove"] as Node3D).position
+    var e := _elbow(ARM_SHOULDER_L, w, ARM_BEND_L)
+    _limb_set(arm_nodes["lup"], ARM_SHOULDER_L, e)
+    _limb_set(arm_nodes["lfore"], e, w)
+    (arm_nodes["lelbow"] as Node3D).position = e
+
 func _hands(fore_z: float) -> void:
     var glove := _mat(Color(0.09, 0.1, 0.12))
     var sleeve := _mat(Color(0.27, 0.33, 0.18))
@@ -713,6 +804,7 @@ var throw_land := Vector3.ZERO   # world point where the thrown magazine lands
 var rparts := {}   # part name -> node that moves during a reload
 var rrest := {}    # part name -> [position, rotation] at rest
 var scope_body: Array = []   # scope parts hidden while aiming through the scope
+var arm_nodes := {}          # first-person arm pieces (rifle only)
 
 func _rpart(pname: String, n: Node3D) -> void:
     rparts[pname] = n
@@ -767,36 +859,45 @@ func _vis(pname: String, on: bool) -> void:
         (rparts[pname] as Node3D).visible = on
 
 # VANGUARD (AR) reload: left hand pulls the magazine out, grabs a spare from the pouch and seats it.
+# VANGUARD (AR) reload, 2.2 s: grip the magazine, pull it down, wind up, flick it away.
+# It flies in an arc with a spin and lands. The hand then fetches a fresh magazine from the body and seats it.
 func _pose_assault(p: float) -> Vector3:
-    var M := Vector3(0, -0.17, 0.0)              # magazine in the well
-    var S := Vector3(-0.2, -0.2, -0.3)           # spare magazine's spot before the hand brings it (hidden)
-    var Rg := Vector3(-0.02, -0.07, -0.42)       # left hand at rest
-    var G := Vector3(-0.04, -0.16, -0.02)        # left hand on the magazine
-    var P := Vector3(-0.04, -0.3, 0.04)          # hand pulls the magazine down
-    var T := Vector3(-0.25, -0.2, -0.5)          # hand flings the magazine forward-left
-    var B := Vector3(0.05, -0.95, 0.2)           # hand drops down to the body, out of view
-    var F := Vector3(-0.07, -0.09, 0.24)         # forearm offset from the hand
-    var D := Vector3(0.04, -0.01, 0.02)          # magazine offset from the hand while held
-    var land := gun.global_transform.affine_inverse() * throw_land
-    var PH := P + D
-    var A := (land + PH) * 0.5 + Vector3(0, 0.25, 0)   # top of the throw arc
-    var gt := [0.0, 0.18, 0.3, 0.36, 0.45, 0.6, 0.66, 0.84, 0.9, 1.0]
-    var gv := [Rg, G, P, P, T, B, B, G, G, Rg]
-    var av := []
-    var sv := []
-    for v in gv:
-        av.append(v + F)
-        sv.append(v + D)
-    _abs_keys("lglove", p, gt, gv)
-    _abs_keys("larm", p, gt, av)
-    _abs_keys("mag", p, [0.0, 0.18, 0.3, 0.36, 0.42, 0.48, 0.86, 1.0], [M, M, PH, PH, A, land, M, M])
-    _vis("mag", p < 0.48 or p >= 0.86)
-    if p >= 0.48 and not mag_dropped:
+    var t := p * 2.2
+    var M: Vector3 = rrest["mag"][0]          # magazine in the well
+    var Rg: Vector3 = rrest["lglove"][0]      # left hand at the forward grip
+    var G := Vector3(-0.04, -0.16, -0.02)     # hand on the magazine
+    var P := Vector3(-0.04, -0.30, 0.04)      # hand pulls the magazine down
+    var W := Vector3(-0.12, -0.22, 0.22)      # windup: hand back toward the shoulder
+    var F := Vector3(-0.20, -0.20, -0.20)     # flick: hand snaps forward and releases
+    var B := Vector3(0.05, -0.95, 0.2)        # hand drops to the body, out of view
+    var D := M - G                            # magazine offset while held
+    var gt := [0.0, 0.30, 0.45, 0.55, 0.62, 1.00, 1.30, 1.70, 1.85, 2.2]
+    var gv := [Rg, G, P, W, F, F, B, G, G, Rg]
+    _abs_keys("lglove", t, gt, gv)
+    var hand := _keys(t, gt, gv)
+    var g := gun.global_transform
+    var mag: Node3D = rparts["mag"]
+    if t < 0.62:
+        mag.position = hand + D
+        mag.rotation = Vector3.ZERO
+    elif t < 1.00:
+        var u := clampf((t - 0.62) / 0.38, 0.0, 1.0)
+        var start := g * F
+        var world := start.lerp(throw_land, u) + Vector3(0.0, 0.4 * 4.0 * u * (1.0 - u), 0.0)   # gravity-like arc
+        mag.position = g.affine_inverse() * world
+        mag.rotation = Vector3(u * TAU * 2.0, u * 0.6, 0.0)                                   # tumbling spin
+    else:
+        mag.position = M
+        mag.rotation = Vector3.ZERO
+    _vis("mag", t < 1.00 or t >= 1.85)
+    if t >= 1.00 and not mag_dropped:
         mag_dropped = true
         _drop_world_mag()
-    _abs_keys("spare", p, [0.0, 0.6, 0.66, 0.84, 0.86, 1.0], [S, sv[5], sv[6], sv[7], M, M])
-    _vis("spare", p >= 0.6 and p < 0.86)
-    return Vector3(0, 0, 0.12 * _hold(p, 0.0, 0.2, 0.5, 0.7))
+    _vis("spare", t >= 1.30 and t < 1.85)
+    if t >= 1.30:
+        (rparts["spare"] as Node3D).position = hand + D   # fresh magazine comes up with the hand
+    var slap := _hold(t, 1.70, 1.76, 1.80, 1.86)
+    return Vector3(0.07 * slap, 0.0, 0.12 * _hold(t, 0.30, 0.45, 0.62, 1.00))
 
 # A point on the ground in front and to the left of the camera, where the thrown magazine lands.
 func _land_point() -> Vector3:
@@ -913,9 +1014,11 @@ func build_preview(holder: Node3D, id: String) -> void:
     var s_muzzle = muzzle
     var s_flash = flash_mesh
     var s_scope = scope_body
+    var s_arms = arm_nodes
     rparts = {}
     rrest = {}
     scope_body = []
+    arm_nodes = {}
     for c in holder.get_children():
         holder.remove_child(c)
         c.queue_free()
@@ -927,6 +1030,7 @@ func build_preview(holder: Node3D, id: String) -> void:
     muzzle = s_muzzle
     flash_mesh = s_flash
     scope_body = s_scope
+    arm_nodes = s_arms
 
 # Field of view when aiming: scoped weapons zoom in.
 func _ads_fov() -> float:
