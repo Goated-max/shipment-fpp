@@ -147,9 +147,11 @@ func _build_rifle_model() -> void:
     _box(gun, Vector3(0.034, 0.1, 0.045), Vector3(0, -0.1, 0.12), pl)
     _rpart("mag", _box(gun, Vector3(0.034, 0.2, 0.05), Vector3(0, -0.17, 0.0), pl))
     _rpart("spare", _box(gun, Vector3(0.034, 0.2, 0.05), Vector3(-0.2, -0.2, -0.3), pl))
-    _box(gun, Vector3(0.04, 0.02, 0.08), Vector3(0, 0.085, -0.12), gm)
-    _box(gun, Vector3(0.066, 0.006, 0.06), Vector3(0, 0.125, -0.12), gm)
-    _box(gun, Vector3(0.007, 0.007, 0.003), Vector3(0, 0.1, -0.09), _mat(Color(1, 0.16, 0.16), true))
+    _box(gun, Vector3(0.044, 0.012, 0.08), Vector3(0, 0.066, 0.12), gm)          # rear sight base, on the receiver
+    _box(gun, Vector3(0.02, 0.036, 0.02), Vector3(0, 0.09, 0.12), gm)            # rear sight post (sight line at 0.09)
+    _box(gun, Vector3(0.04, 0.03, 0.04), Vector3(0, 0.035, -0.36), gm)           # front sight base, on the handguard
+    _box(gun, Vector3(0.012, 0.04, 0.012), Vector3(0, 0.07, -0.36), gm)          # front sight post
+    _box(gun, Vector3(0.012, 0.01, 0.012), Vector3(0, 0.09, -0.36), _mat(Color(1, 0.16, 0.16), true))  # red front tip, on the sight line
     _build_left_hand(glove)
     _build_arms(sleeve)
     _box(gun, Vector3(0.09, 0.1, 0.1), Vector3(0.0, -0.1, 0.12), glove)
@@ -370,6 +372,8 @@ func _weapon(dt: float, sliding: bool) -> void:
         adsp = Vector3(0.0, -0.12 * VIEW_SCALE, -0.1 + 0.102 * VIEW_SCALE)
     elif cur == "marksman":
         adsp = Vector3(0.0, -0.11 * VIEW_SCALE, -0.1 + 0.012 * VIEW_SCALE)
+    elif cur == "assault":
+        adsp = Vector3(0.0, -0.09 * VIEW_SCALE, -0.12 - 0.12 * VIEW_SCALE)
     var scoped := cur == "sniper" or cur == "marksman"
     for n in scope_body:
         n.visible = not (scoped and ads_t > 0.6)
