@@ -372,6 +372,8 @@ func _weapon(dt: float, sliding: bool) -> void:
         adsp = Vector3(0.0, -0.11 * VIEW_SCALE, -0.1 + 0.012 * VIEW_SCALE)
     elif cur == "assault":
         adsp = Vector3(0.0, -0.09 * VIEW_SCALE, -0.12 - 0.12 * VIEW_SCALE)
+    elif cur == "lmg":
+        adsp = Vector3(0.0, -0.24, -0.5)
     var scoped := cur == "sniper" or cur == "marksman"
     for n in scope_body:
         n.visible = not (scoped and ads_t > 0.6)
