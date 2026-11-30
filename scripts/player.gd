@@ -15,6 +15,8 @@ const ARM_BEND_L := Vector3(-0.6, -0.8, -0.2)
 const ARM_SHOULDER_R := Vector3(0.42, -0.12, 0.42)
 const ARM_BEND_R := Vector3(0.5, -0.9, -0.1)
 const RIGHT_WRIST := Vector3(0.0, -0.1, 0.12)
+const ARM_BACK_L := Vector3(-0.08, -0.14, 0.02)   # back end of the left arm (out of the way)
+const ARM_BACK_R := Vector3(0.08, -0.18, 0.42)    # back end of the right arm
 const PRIMARIES := ["assault", "smg", "lmg", "sniper", "shotgun", "marksman"]
 const WEAPONS := {
     "assault": {"name": "VANGUARD", "cat": "Assault", "mag": 30, "max": 120, "rate": 0.085, "auto": true, "spread": 0.012, "dmg": 1.0, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.1, -0.21), "move": 0.9, "ads_speed": 9.0, "reload": 2.2},
@@ -626,29 +628,20 @@ func _build_left_hand(glove: Material) -> void:
     _box(hand, Vector3(0.03, 0.03, 0.07), Vector3(0.05, 0.035, 0.02), glove)
     _rpart("lglove", hand)
 
-# Both arms as connected pieces: upper arm, forearm and elbow joints, each ending inside its hand.
+# Each arm is one blocky piece that runs from its back end straight into its hand, like the other guns.
 func _build_arms(sleeve: Material) -> void:
     arm_nodes = {}
-    arm_nodes["lup"] = _limb_new(sleeve, 0.05)
-    arm_nodes["lfore"] = _limb_new(sleeve, 0.045)
-    arm_nodes["lelbow"] = _joint(ARM_SHOULDER_L, 0.05, sleeve)
+    arm_nodes["larm"] = _limb_new(sleeve, 0.05)
     _update_arms()
-    var re := _elbow(ARM_SHOULDER_R, RIGHT_WRIST, ARM_BEND_R)
-    var ru := _limb_new(sleeve, 0.05)
-    _limb_set(ru, ARM_SHOULDER_R, re)
-    var rf := _limb_new(sleeve, 0.045)
-    _limb_set(rf, re, RIGHT_WRIST)
-    _joint(re, 0.05, sleeve)
+    var ra := _limb_new(sleeve, 0.05)
+    _limb_set(ra, ARM_BACK_R, RIGHT_WRIST)
 
-# Keeps the left arm attached to the hand every frame, so the arm follows the hand through the reload.
+# Keeps the left arm attached to the hand every frame, so it follows the hand through the reload.
 func _update_arms() -> void:
     if arm_nodes.is_empty() or not rparts.has("lglove"):
         return
     var w: Vector3 = (rparts["lglove"] as Node3D).position
-    var e := _elbow(ARM_SHOULDER_L, w, ARM_BEND_L)
-    _limb_set(arm_nodes["lup"], ARM_SHOULDER_L, e)
-    _limb_set(arm_nodes["lfore"], e, w)
-    (arm_nodes["lelbow"] as Node3D).position = e
+    _limb_set(arm_nodes["larm"], ARM_BACK_L, w)
 
 func _hands(fore_z: float) -> void:
     var glove := _mat(Color(0.09, 0.1, 0.12))
