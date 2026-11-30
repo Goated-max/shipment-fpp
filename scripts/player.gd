@@ -374,7 +374,7 @@ func _weapon(dt: float, sliding: bool) -> void:
         adsp = Vector3(0.0, -0.09 * VIEW_SCALE, -0.12 - 0.12 * VIEW_SCALE)
     elif cur == "lmg":
         # the charging handle is the sight: it sits on the crosshair line, 0.25 m from the eye
-        adsp = Vector3(0.0, -0.095 * VIEW_SCALE, -0.25 - 0.04 * VIEW_SCALE)
+        adsp = Vector3(0.05 * VIEW_SCALE, -0.04 * VIEW_SCALE, -0.25 - 0.04 * VIEW_SCALE)
     var scoped := cur == "sniper" or cur == "marksman"
     for n in scope_body:
         n.visible = not (scoped and ads_t > 0.6)
@@ -701,7 +701,7 @@ func _build_lmg_model() -> void:
     var pl := _mat(Color(0.09, 0.1, 0.11))
     var tanm := _mat(Color(0.72, 0.6, 0.38))
     _box(gun, Vector3(0.09, 0.1, 0.34), Vector3(0, 0.03, 0.0), gm)
-    _rpart("charge", _box(gun, Vector3(0.02, 0.03, 0.05), Vector3(0.0, 0.095, 0.04), gm))   # charging handle
+    _rpart("charge", _box(gun, Vector3(0.02, 0.03, 0.05), Vector3(-0.05, 0.04, 0.04), gm))   # charging handle, left side
     _box(gun, Vector3(0.075, 0.075, 0.3), Vector3(0, 0.03, -0.3), pl)
     _box(gun, Vector3(0.03, 0.03, 0.2), Vector3(0, 0.03, -0.6), gm)
     _box(gun, Vector3(0.012, 0.13, 0.012), Vector3(-0.03, -0.07, -0.56), pl)
@@ -972,7 +972,7 @@ func _pose_lmg(p: float) -> Vector3:
     var G := Vector3(0.04, -0.03, -0.02)      # hand reaches across to the box
     var O := G + Vector3(0.20, -0.02, 0.0)    # box pulled fully out
     var B := Vector3(0.05, -0.95, 0.2)        # hand drops to the body, out of view
-    var H := Vector3(-0.03, 0.11, 0.03)       # hand grips the charging handle
+    var H := Vector3(-0.085, 0.04, 0.04)       # hand grips the charging handle
     var Z := Vector3(0.0, 0.0, 0.10)          # how far the handle is pulled back
     var D := A - G                            # box offset while held
     # struggle shake, strong on both pulls
