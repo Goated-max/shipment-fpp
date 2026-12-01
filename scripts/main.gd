@@ -51,7 +51,7 @@ func _ready() -> void:
         bots.append(b)
         b.set_role(["rusher", "strafer", "soldier"][i])
         b.spawn(spawn_point(b))
-    sd_mode = SearchDestroy.new()
+    sd_mode = SearchDestroyScript.new()
     add_child(sd_mode)
     sd_mode.start(self)
 
@@ -655,7 +655,8 @@ var world_env: WorldEnvironment
 var main_sun: DirectionalLight3D
 
 var offline_map := "shipment"   # chosen with the map buttons in the menu
-var sd_mode: SearchDestroy
+var sd_mode
+const SearchDestroyScript := preload("res://scripts/search_destroy.gd")
 
 func pick_map_id() -> String:
     return offline_map

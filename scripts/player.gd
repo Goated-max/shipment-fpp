@@ -423,7 +423,7 @@ func _weapon(dt: float, sliding: bool) -> void:
         (rparts["bolt"] as Node3D).position = (rrest["bolt"][0] as Vector3) + Vector3(0, 0, 0.1 * sin(PI * (1.0 - bolt_t / 0.5)))
     if pump_t > 0.0 and not reloading and rparts.has("pump"):
         pump_t -= dt
-        (rparts["pump"] as Node3D).position = (rrest["pump"][0] as Vector3) + Vector3(0, 0, 0.08 * sin(PI * (1.0 - maxf(pump_t, 0.0) / float(WEAPONS[cur]["rate"])))
+        (rparts["pump"] as Node3D).position = (rrest["pump"][0] as Vector3) + Vector3(0, 0, 0.08 * sin(PI * (1.0 - maxf(pump_t, 0.0) / float(WEAPONS[cur]["rate"]))))
     var fire_now: bool = firing and not sniper and (bool(WEAPONS[cur]["auto"]) or not was_firing)
     was_firing = firing
     if cur == "shotgun" and fire_now and cd > 0.0 and not reloading:

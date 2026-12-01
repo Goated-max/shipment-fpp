@@ -1,4 +1,3 @@
-class_name SearchDestroy
 extends Node
 # Search and destroy (offline practice, Desert Foundry only).
 # You are the attacker and the bots are the defenders.
