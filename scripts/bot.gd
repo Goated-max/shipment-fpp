@@ -42,6 +42,12 @@ var job := ""           # "plant" or "defuse" while this bot has a bomb job
 var job_site := Vector2.ZERO
 var job_name := ""
 var job_t := 0.0
+var hvel := Vector2.ZERO      # horizontal velocity, eased so starts, stops and turns take time
+var slide_t := 0.0            # time left in a slide
+var cover_on := false
+var cover_pt := Vector2.ZERO
+var cover_t := 0.0
+const ACCEL := 14.0
 var legs: Array[Node3D] = []
 var arms: Array[Node3D] = []
 var muzzle: Marker3D
@@ -138,21 +144,34 @@ func clear_job() -> void:
     job = ""
     job_t = 0.0
 
+# A teammate spotted an enemy: come and help, from where they saw it.
+func hear(pos: Vector3) -> void:
+    if not alive:
+        return
+    last = Vector2(pos.x, pos.z)
+    lost = 0.0
+    if state == 0:
+        state = 1
+
 func spawn(s: Vector2) -> void:
     var y: float = main.ground_height(s.x, s.y)
     global_position = Vector3(s.x, y + 0.05, s.y)
     velocity = Vector3.ZERO
+    hvel = Vector2.ZERO
     hp = 96.0
     alive = true
     dead_t = 0.0
     visible = true
     model.rotation = Vector3.ZERO
+    model.position = Vector3.ZERO
     state = 0
     see = false
     lost = 0.0
     last = s
     react = 0.5
     cd = 1.0
+    slide_t = 0.0
+    cover_on = false
     _pick_wp()
 
 func _pick_wp() -> void:
@@ -174,140 +193,23 @@ func die() -> void:
     alive = false
     dead_t = 0.0
     velocity = Vector3.ZERO
+    hvel = Vector2.ZERO
+    slide_t = 0.0
 
-func _physics_process(dt: float) -> void:
+# Hit by the player or by the other side. Being shot turns the bot toward the shooter.
+func hurt(dmg: float, src := Vector3.ZERO) -> void:
     if not alive:
-        dead_t += dt
-        model.rotation.x = -1.5 * minf(1.0, dead_t * 3.0)
-        if dead_t > 1.4:
-            visible = false
-        if dead_t > 3.5 and not main.sd_on():
-            spawn(main.spawn_point(self))
         return
-    var foe := _pick_foe()
-    var has_foe := foe != null and _foe_alive(foe)
-    var pp: Vector3 = foe.global_position if has_foe else global_position
-    var p := global_position
-    var dv := Vector2(pp.x - p.x, pp.z - p.z)
-    var d := maxf(dv.length(), 0.001)
-    # line of sight, re-checked about 5x per second
-    lt -= dt
-    if lt <= 0.0:
-        lt = 0.2 + randf() * 0.1
-        see = false
-        if has_foe and d < 40.0:
-            var o := p + Vector3(0, 1.6, 0)
-            var tp := pp + Vector3(0, 1.2, 0)
-            var ln := o.distance_to(tp)
-            var r: Dictionary = main.world_ray(o, tp)
-            if r.is_empty():
-                see = true
-            else:
-                var rp: Vector3 = r["position"]
-                see = o.distance_to(rp) > ln - 0.4
-    var was := state
-    if see and d < 30.0:
-        state = 2 if d < float(role["engage"]) else 1
-        last = Vector2(pp.x, pp.z)
+    hp -= dmg
+    if hp <= 0.0:
+        die()
+        return
+    if src != Vector3.ZERO:
+        last = Vector2(src.x, src.z)
         lost = 0.0
-    elif state > 0:
-        lost += dt
-        if lost > 4.0:
-            state = 0
-    if was != 2 and state == 2:
-        react = 0.45 + randf() * 0.4
-    var aimed := state == 2 and see
-    var mvd := Vector2.ZERO
-    var sp := 0.0
-    var hf := false
-    var fdir := Vector2.ZERO
-    var here := Vector2(p.x, p.z)
-    if state == 0:
-        var goal := job_site if job != "" else tgt
-        var e := goal - here
-        var ed := e.length()
-        if job != "":
-            if ed > 1.0:
-                mvd = e / ed
-                sp = 2.6
-                hf = true
-                fdir = mvd
-        elif ed < 1.5:
-            _pick_wp()
-        else:
-            mvd = e / ed
-            sp = 2.6
-            hf = true
-            fdir = mvd
-    else:
-        var tpos := Vector2(pp.x, pp.z) if see else last
-        var e2 := tpos - here
-        var ed2 := maxf(e2.length(), 0.001)
-        var u := e2 / ed2
-        var tov := dv / d
-        hf = true
-        if aimed:
-            st -= dt
-            if st <= 0.0:
-                sd = -sd
-                st = 1.0 + randf() * 1.6
-            var rad := 0.0
-            if d < float(role["close"]):
-                rad = -1.0
-            elif d > float(role["far"]):
-                rad = 0.7
-            mvd = Vector2(-u.y * sd + u.x * rad, u.x * sd + u.y * rad)
-            sp = float(role["strafe"])
-            fdir = tov
-        else:
-            if ed2 > 1.2:
-                mvd = u
-                sp = float(role["speed"])
-            fdir = tov if see else u
-    var ml := mvd.length()
-    if ml > 0.0 and sp > 0.0:
-        velocity.x = mvd.x / ml * sp
-        velocity.z = mvd.y / ml * sp
-    else:
-        velocity.x = 0.0
-        velocity.z = 0.0
-    if is_on_floor():
-        velocity.y = -1.0
-    else:
-        velocity.y -= 28.0 * dt
-    move_and_slide()
-    # stuck detection (once a second)
-    sk += dt
-    if sk > 1.0:
-        if sp > 0.0 and Vector2(p.x - sx, p.z - sz).length() < 0.5:
-            sd = -sd
-            if state == 0:
-                _pick_wp()
-            elif not aimed:
-                state = 0
-        sk = 0.0
-        sx = p.x
-        sz = p.z
-    # facing + limb animation
-    var ty := atan2(-fdir.x, -fdir.y) if hf else yaw
-    yaw = lerp_angle(yaw, ty, 1.0 - exp(-8.0 * dt))
-    model.rotation.y = yaw
-    ph += sp * dt * 3.2
-    var mvf := 1.0 if sp > 0.0 else 0.0
-    var sw := sin(ph)
-    aim = lerpf(aim, 1.0 if aimed else 0.0, 1.0 - exp(-10.0 * dt))
-    legs[0].rotation.x = sw * 0.7 * mvf
-    legs[1].rotation.x = -sw * 0.7 * mvf
-    arms[0].rotation.x = lerpf(-sw * 0.6 * mvf, 1.45, aim)
-    arms[1].rotation.x = lerpf(sw * 0.6 * mvf, 1.45, aim)
-    react -= dt
-    cd -= dt
-    if job != "" and state == 0 and not see and here.distance_to(job_site) < 1.2:
-        job_t += dt
-        if job_t >= main.sd_mode.job_time(job):
-            main.sd_mode.bot_job_done(self)
-    if aimed and react <= 0.0 and cd <= 0.0 and aim > 0.7 and has_foe:
-        _fire(d, foe)
+        if state == 0:
+            state = 1
+    react = minf(react, 0.2)
 
 # Who this bot fights right now. Free for all (or no team): the player.
 # Search and destroy: the other side fights your side, and your side fights the other side.
@@ -339,20 +241,219 @@ func _foe_alive(f) -> bool:
         return (f as Bot).alive
     return (f as Player).hp > 0.0
 
-# Hit by the player, or by a bot from the other side in search and destroy.
-func hurt(dmg: float, _src := Vector3.ZERO) -> void:
-    if not alive:
+# Tell the teammates where an enemy was seen.
+func _share(pos: Vector3) -> void:
+    if team < 0:
         return
-    hp -= dmg
-    if hp <= 0.0:
-        die()
+    for b in main.bots:
+        if b != self and b.alive and b.team == team:
+            b.hear(pos)
+
+# Cover: a spot about 5 m away that the foe cannot see. Our own spot if none is found.
+func _find_cover(from: Vector3) -> Vector2:
+    var here := Vector2(global_position.x, global_position.z)
+    var eye := from + Vector3(0, 1.6, 0)
+    for i in 8:
+        var ang := TAU * float(i) / 8.0
+        var cand := here + Vector2(cos(ang), sin(ang)) * 5.0
+        var r: Dictionary = main.world_ray(eye, Vector3(cand.x, global_position.y + 1.2, cand.y))
+        if not r.is_empty():
+            return cand
+    return here
+
+func _physics_process(dt: float) -> void:
+    if not alive:
+        dead_t += dt
+        model.rotation.x = -1.5 * minf(1.0, dead_t * 3.0)
+        if dead_t > 1.4:
+            visible = false
+        if dead_t > 3.5 and not main.sd_on():
+            spawn(main.spawn_point(self))
+        return
+    var foe := _pick_foe()
+    var has_foe := foe != null and _foe_alive(foe)
+    var pp: Vector3 = foe.global_position if has_foe else global_position
+    var p := global_position
+    var here := Vector2(p.x, p.z)
+    var dv := Vector2(pp.x - p.x, pp.z - p.z)
+    var d := maxf(dv.length(), 0.001)
+    var tov := dv / d
+
+    # line of sight, re-checked about 5x per second
+    lt -= dt
+    if lt <= 0.0:
+        lt = 0.2 + randf() * 0.1
+        see = false
+        if has_foe and d < 40.0:
+            var o := p + Vector3(0, 1.6, 0)
+            var tp := pp + Vector3(0, 1.2, 0)
+            var ln := o.distance_to(tp)
+            var r: Dictionary = main.world_ray(o, tp)
+            if r.is_empty():
+                see = true
+            else:
+                var rp: Vector3 = r["position"]
+                see = o.distance_to(rp) > ln - 0.4
+        if see:
+            _share(pp)
+
+    var was := state
+    if see and d < 30.0:
+        state = 2 if d < float(role["engage"]) else 1
+        last = Vector2(pp.x, pp.z)
+        lost = 0.0
+    elif state > 0:
+        lost += dt
+        if lost > 4.0:
+            state = 0
+    if was != 2 and state == 2:
+        # a human-like reaction, and a slide into the fight when running at it from range
+        react = 0.35 + randf() * 0.35
+        if d > 7.0 and hvel.length() > 2.5 and randf() < 0.6:
+            slide_t = 0.55
+        elif d > 6.0 and randf() < 0.15:
+            slide_t = 0.4
+
+    # hurt: break line of sight and take cover for a few seconds
+    if cover_on:
+        cover_t -= dt
+        if cover_t <= 0.0:
+            cover_on = false
+    elif hp < 45.0 and state == 2 and see:
+        cover_on = true
+        cover_pt = _find_cover(pp)
+        cover_t = 4.0
+
+    var mvd := Vector2.ZERO
+    var sp := 0.0
+    var face := Vector2.ZERO
+    var can_shoot := false
+    if cover_on:
+        var ce := cover_pt - here
+        var cl := ce.length()
+        if cl > 0.8:
+            mvd = ce / cl
+            sp = float(role["speed"]) * 1.2
+        face = tov if see else mvd
+        can_shoot = see and d < 6.0
+    elif state == 0:
+        # patrol, or go to a job spot (guard, plant, defuse)
+        var goal := job_site if job != "" else tgt
+        var e := goal - here
+        var ed := e.length()
+        if ed > (1.0 if job != "" else 1.5):
+            mvd = e / ed
+            sp = 3.2
+            face = mvd
+        elif job == "":
+            _pick_wp()
+    elif state == 1:
+        # chase: run at the last known spot, or at the foe while it is in sight
+        var tpos := Vector2(pp.x, pp.z) if see else last
+        var e2 := tpos - here
+        var ed2 := e2.length()
+        if ed2 > 1.5:
+            mvd = e2 / ed2
+            sp = float(role["speed"]) * 1.15
+        face = tov if see else mvd
+    else:
+        # fight: strafe around the foe, or push to where it was last seen
+        if see:
+            st -= dt
+            if st <= 0.0:
+                sd = -sd
+                st = 1.0 + randf() * 1.6
+            var rad := 0.0
+            if d < float(role["close"]):
+                rad = -1.0
+            elif d > float(role["far"]):
+                rad = 0.7
+            mvd = Vector2(-tov.y * sd + tov.x * rad, tov.x * sd + tov.y * rad).normalized()
+            sp = float(role["strafe"])
+            face = tov
+            can_shoot = true
+        else:
+            var e3 := last - here
+            var ed3 := e3.length()
+            if ed3 > 1.2:
+                mvd = e3 / ed3
+                sp = float(role["speed"])
+            face = mvd
+
+    # movement with momentum: the bot eases into its speed, and a slide gives a short burst
+    var boost := 1.0
+    if slide_t > 0.0:
+        slide_t -= dt
+        boost = 1.6
+    var want := mvd * sp * boost
+    hvel = hvel.move_toward(want, ACCEL * dt)
+    velocity.x = hvel.x
+    velocity.z = hvel.y
+    if is_on_floor():
+        velocity.y = -1.0
+    else:
+        velocity.y -= 28.0 * dt
+    move_and_slide()
+
+    # the body drops and tips while sliding
+    var sliding := slide_t > 0.0
+    model.position.y = lerpf(model.position.y, -0.45 if sliding else 0.0, 1.0 - exp(-12.0 * dt))
+    model.rotation.x = lerpf(model.rotation.x, -0.35 if sliding else 0.0, 1.0 - exp(-12.0 * dt))
+
+    # turn toward the aim point, at a speed that depends on the role
+    if face.length() > 0.01:
+        var want_yaw := atan2(-face.x, -face.y)
+        var turn := 12.0 if role_name == "RUSHER" else 8.0
+        yaw = lerp_angle(yaw, want_yaw, 1.0 - exp(-turn * dt))
+    model.rotation.y = yaw
+    var err := 0.0
+    if face.length() > 0.01:
+        err = absf(angle_difference(yaw, atan2(-face.x, -face.y)))
+
+    react -= dt
+    cd -= dt
+    # only fire once the bot is facing the foe, so it has to turn to shoot
+    if can_shoot and has_foe and see and react <= 0.0 and cd <= 0.0 and err < 0.12:
+        _fire(d, foe)
+
+    # planting and defusing: finish the job while standing on the spot and unseen
+    if job != "" and state == 0 and not see and here.distance_to(job_site) < 1.2:
+        job_t += dt
+        if job_t >= main.sd_mode.job_time(job):
+            main.sd_mode.bot_job_done(self)
+
+    # stuck detection (once a second)
+    sk += dt
+    if sk > 1.0:
+        if sp > 0.0 and Vector2(p.x - sx, p.z - sz).length() < 0.5:
+            sd = -sd
+            if state == 0 and job == "":
+                _pick_wp()
+            elif not see:
+                state = 0
+        sk = 0.0
+        sx = p.x
+        sz = p.z
+
+    # limb animation
+    ph += sp * dt * 3.2
+    var mvf := 1.0 if sp > 0.0 else 0.0
+    var sw := sin(ph)
+    aim = lerpf(aim, 1.0 if (state == 2 and see) else 0.0, 1.0 - exp(-10.0 * dt))
+    legs[0].rotation.x = sw * 0.7 * mvf
+    legs[1].rotation.x = -sw * 0.7 * mvf
+    arms[0].rotation.x = lerpf(-sw * 0.6 * mvf, 1.45, aim)
+    arms[1].rotation.x = lerpf(sw * 0.6 * mvf, 1.45, aim)
 
 func _fire(d: float, foe) -> void:
     main.bot_fired(global_position)
     var o := muzzle.global_position
-    var c: Vector3 = foe.global_position + Vector3(0, 1.1, 0)
+    var fv: Vector3 = foe.velocity
+    # lead the target by a fifth of a second, so a moving target is hit
+    var c: Vector3 = foe.global_position + Vector3(0, 1.1, 0) + Vector3(fv.x, 0.0, fv.z) * 0.2
     var dir := (c - o).normalized()
-    var e := (0.025 + d * 0.0016) * float(role["spread"])
+    # spread grows with distance
+    var e := (0.018 + d * 0.0014) * float(role["spread"])
     dir += Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * 2.0 * e
     dir = dir.normalized()
     var far := 120.0
@@ -371,7 +472,6 @@ func _fire(d: float, foe) -> void:
     cd = (0.7 + randf() * 0.5) if n % int(role["burst"]) == 0 else float(role["rate"])
     if hit:
         foe.hurt(6.0, global_position)
-
 
 func set_role(id: String) -> void:
     role = ROLES[id]

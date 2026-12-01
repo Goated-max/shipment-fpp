@@ -14,7 +14,7 @@ extends Node
 const WIN_ROUNDS := 4
 const FREEZE_T := 10.0
 const LIVE_T := 120.0
-const PLANT_T := 3.0
+const PLANT_T := 5.0
 const DEFUSE_T := 5.0
 const DEFUSE_R := 2.5
 const FUSE_T := 40.0
@@ -39,6 +39,7 @@ var defuse_t := 0.0
 var fuse := 0.0
 var planted_site := ""
 var bomb: MeshInstance3D
+var beacon: MeshInstance3D
 
 # Site zones on the ground as Rect2(min x, min z, width, depth).
 var SITES := {
@@ -62,14 +63,14 @@ func blocks_respawn() -> bool:
     return true
 
 func job_time(kind: String) -> float:
-    return PLANT_T if kind == "plant" else DEFUSE_T
+    if kind == "plant":
+        return PLANT_T
+    if kind == "defuse":
+        return DEFUSE_T
+    return 9999.0
 
-# True when holding RLD should plant or defuse, so the reload button is not used for it.
+# Planting and defusing use their own button now, so the reload button never blocks.
 func wants_hold() -> bool:
-    if phase == LIVE:
-        return carrier == main.player and not main.player.dead and site_at(main.player.global_position) != ""
-    if phase == PLANTED:
-        return _human_defends() and not main.player.dead and _near_bomb(main.player.global_position)
     return false
 
 func _human_defends() -> bool:
@@ -111,6 +112,7 @@ func start_round() -> void:
     main.player.respawn()
     _place_teams()
     _pick_carrier()
+    _assign_jobs()
     _show_board()
     var role := "ATTACKER" if att == 0 else "DEFENDER"
     main.mui.popup("YOU ARE THE %s" % role)
@@ -131,6 +133,35 @@ func _place_teams() -> void:
         b.clear_job()
         b.set_carrier(false)
         b.spawn(_pick_spawn(MY_SPAWNS if b.team == 0 else ENEMY_SPAWNS))
+
+# The plant or defuse button shows only when it can be used right now.
+func _update_plant_ui() -> void:
+    var show := false
+    var text := "PLANT"
+    if phase == LIVE and carrier == main.player and not main.player.dead and site_at(main.player.global_position) != "":
+        show = true
+        text = "PLANT %d%%" % int(plant_t / PLANT_T * 100.0)
+    elif phase == PLANTED and _human_defends() and not main.player.dead and _near_bomb(main.player.global_position):
+        show = true
+        text = "DEFUSE %d%%" % int(defuse_t / DEFUSE_T * 100.0)
+    main.hud.set_plant_btn(show, text)
+
+# Before the plant: the attackers hold the carrier site, and the defenders spread across both sites.
+func _assign_jobs() -> void:
+    var order := ["A", "B"]
+    order.shuffle()
+    var k := 0
+    for b in main.bots:
+        if b == carrier:
+            continue
+        if b.team == att:
+            _hold_job(b, carrier_site)
+        else:
+            _hold_job(b, order[k % 2])
+            k += 1
+
+func _hold_job(b: Bot, site: String) -> void:
+    b.set_job("guard", (SITES[site] as Rect2).get_center(), site)
 
 # One of the four players is picked at random to carry the bomb. Their side attacks.
 func _pick_carrier() -> void:
@@ -165,7 +196,10 @@ func _clear_bomb() -> void:
 func _free_bomb() -> void:
     if bomb != null and is_instance_valid(bomb):
         bomb.queue_free()
+    if beacon != null and is_instance_valid(beacon):
+        beacon.queue_free()
     bomb = null
+    beacon = null
 
 # The spawn farthest from everyone already standing.
 func _pick_spawn(list: Array[Vector2]) -> Vector2:
@@ -183,6 +217,7 @@ func _pick_spawn(list: Array[Vector2]) -> Vector2:
     return best
 
 func tick(dt: float) -> void:
+    _update_plant_ui()
     match phase:
         FREEZE:
             phase_t -= dt
@@ -242,17 +277,16 @@ func _carrier_check() -> void:
         return
     _give_bomb(pool[randi() % pool.size()])
 
-# Only the carrier plants, by standing in a site and holding RLD. Bots plant on their own.
+# Only the carrier plants, by standing in a site and holding the PLANT button. Bots plant on their own.
 func _plant_check(dt: float) -> void:
-    if carrier != main.player:
+    if carrier != main.player or not main.hud.plant_held or main.player.dead:
         plant_t = 0.0
         return
     var site := site_at(main.player.global_position)
-    if site == "" or not main.hud.reload_held or main.player.dead:
+    if site == "":
         plant_t = 0.0
         return
     plant_t += dt
-    main.mui.popup("PLANTING %s  %d%%" % [site, int(plant_t / PLANT_T * 100.0)])
     if plant_t >= PLANT_T:
         _plant(site)
 
@@ -261,22 +295,25 @@ func _plant(site: String) -> void:
     planted_site = site
     fuse = FUSE_T
     phase = PLANTED
+    defuse_t = 0.0
     var c := (SITES[site] as Rect2).get_center()
+    var g := main.ground_height(c.x, c.y)
     _free_bomb()
-    bomb = _box(Vector3(c.x, main.ground_height(c.x, c.y) + 0.2, c.y), Vector3(0.5, 0.35, 0.5), Color(0.85, 0.12, 0.1), false)
+    bomb = _box(Vector3(c.x, g + 0.2, c.y), Vector3(0.5, 0.35, 0.5), Color(0.85, 0.12, 0.1), false)
+    beacon = _box(Vector3(c.x, g + 3.0, c.y), Vector3(0.6, 6.0, 0.6), Color(1.0, 0.2, 0.15), true)
     for b in main.bots:
         if b.team == 1 - att and b.alive:
-            b.set_job("defuse", c, "")
-    main.mui.feed("BOMB PLANTED AT %s" % site, Color(1, 0.4, 0.3))
-    main.mui.popup("BOMB PLANTED")
+            b.set_job("defuse", c, site)
+    main.mui.feed("BOMB PLANTED AT SITE %s" % site, Color(1, 0.4, 0.3))
+    main.mui.popup("BOMB PLANTED AT SITE %s" % site)
+    _show_board()
 
-# Defenders hold RLD next to the bomb to defuse it.
+# Defenders hold the DEFUSE button next to the bomb to defuse it.
 func _defuse_check(dt: float) -> void:
-    if not _human_defends() or main.player.dead or not main.hud.reload_held or not _near_bomb(main.player.global_position):
+    if not _human_defends() or main.player.dead or not main.hud.plant_held or not _near_bomb(main.player.global_position):
         defuse_t = 0.0
         return
     defuse_t += dt
-    main.mui.popup("DEFUSING  %d%%" % int(defuse_t / DEFUSE_T * 100.0))
     if defuse_t >= DEFUSE_T:
         _defused()
 
@@ -340,7 +377,8 @@ func _alive_bots(t: int) -> int:
 
 func _show_board() -> void:
     var role := "ATTACK" if att == 0 else "DEFEND"
-    main.set_board("ROUND %d    %s    YOU %d - %d THEM" % [round_no, role, you_wins, bots_wins])
+    var extra := "    BOMB @ %s" % planted_site if phase == PLANTED else ""
+    main.set_board("ROUND %d    %s    YOU %d - %d THEM%s" % [round_no, role, you_wins, bots_wins, extra])
 
 # Site markers and the bomb live under the map root, so a map change removes them.
 func _build_markers() -> void:

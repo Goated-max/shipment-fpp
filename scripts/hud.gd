@@ -4,10 +4,10 @@ extends CanvasLayer
 signal respawn_requested
 signal map_picked(id: String)
 
-const IDS := ["jump", "slide", "fire", "fire2", "ads", "reload", "gren", "swap", "radar", "ammo", "hpw", "kills", "stance"]
-const BTN_IDS := ["jump", "slide", "fire", "fire2", "ads", "reload", "gren", "swap"]
-const NAMES := {"jump": "JUMP", "slide": "SLIDE", "fire": "AIM+FIRE", "fire2": "BULLET", "ads": "ADS", "reload": "RELOAD", "radar": "RADAR", "ammo": "AMMO", "hpw": "HEALTH", "kills": "KILLS", "stance": "STANCE", "gren": "GRENADE", "swap": "SWAP"}
-const GLYPH := {"jump": "JUMP", "slide": "SLIDE", "fire": "AIM+FIRE", "fire2": "BULLET", "ads": "ADS", "reload": "RLD", "gren": "GREN", "swap": "SWAP"}
+const IDS := ["plant", "jump", "slide", "fire", "fire2", "ads", "reload", "gren", "swap", "radar", "ammo", "hpw", "kills", "stance"]
+const BTN_IDS := ["plant", "jump", "slide", "fire", "fire2", "ads", "reload", "gren", "swap"]
+const NAMES := {"jump": "JUMP", "slide": "SLIDE", "fire": "AIM+FIRE", "fire2": "BULLET", "ads": "ADS", "reload": "RELOAD", "radar": "RADAR", "ammo": "AMMO", "hpw": "HEALTH", "kills": "KILLS", "stance": "STANCE", "gren": "GRENADE", "swap": "SWAP", "plant": "PLANT"}
+const GLYPH := {"jump": "JUMP", "slide": "SLIDE", "fire": "AIM+FIRE", "fire2": "BULLET", "ads": "ADS", "reload": "RLD", "gren": "GREN", "swap": "SWAP", "plant": "PLANT"}
 # id: [width, height, x-anchor (l/r/c), x-offset, y-anchor (t/b/c), y-offset]
 const DEF := {
     "radar": [150, 150, "l", 20, "t", 20],
@@ -23,6 +23,7 @@ const DEF := {
     "stance": [140, 30, "c", 0, "b", 16],
     "gren": [84, 84, "l", 36, "b", 150],
     "swap": [76, 76, "l", 140, "b", 150],
+    "plant": [120, 120, "c", 0, "b", 230],
 }
 const LAYOUT_PATH := "user://hud_layout.cfg"
 const R := 70.0
@@ -198,6 +199,7 @@ var lock := false
 var firing := false
 var aim_fire := false
 var ads_held := false   # ADS button is physically held (used by the sniper)
+var plant_held := false
 var reload_held := false   # RLD button is physically held (used to plant and defuse)
 var sprint_key := false
 var sens := 1.0
@@ -1140,6 +1142,14 @@ func set_weapon(n: String) -> void:
 func _refresh_ammo() -> void:
     ammo_lbl.text = "%s   %d / %d   G%d" % [_wn, _am, _ar, _gn]
 
+# Shown only when planting or defusing is possible right now.
+func set_plant_btn(on: bool, text: String) -> void:
+    var b := btns["plant"] as TouchBtn
+    b.visible = on
+    if b.label != text:
+        b.label = text
+        b.queue_redraw()
+
 func set_bomb(on: bool) -> void:
     if bomb_lbl == null:
         bomb_lbl = _lbl(root, "BOMB", 26, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 0.25, 0.2))
@@ -1183,6 +1193,7 @@ func _clear_input() -> void:
     fire_state["fire2"] = false
     ads_held = false
     reload_held = false
+    plant_held = false
     for id in BTN_IDS:
         (btns[id] as TouchBtn).set_down(false)
     for k in ev:
@@ -1242,6 +1253,8 @@ func _press(id: String, on: bool) -> void:
         ads_held = on
         if on:
             ev[id] = true
+    elif id == "plant":
+        plant_held = on
     elif id == "reload":
         reload_held = on
         if on:
