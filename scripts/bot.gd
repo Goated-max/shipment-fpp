@@ -34,6 +34,14 @@ var yaw := 0.0
 var dead_t := 0.0
 var tgt := Vector2.ZERO
 var model: Node3D
+var camo_o: StandardMaterial3D
+var camo_d: StandardMaterial3D
+var skin_enemy := false
+var bomb_mark: MeshInstance3D
+var job := ""           # "plant" or "defuse" while this bot has a bomb job
+var job_site := Vector2.ZERO
+var job_name := ""
+var job_t := 0.0
 var legs: Array[Node3D] = []
 var arms: Array[Node3D] = []
 var muzzle: Marker3D
@@ -55,6 +63,8 @@ func _ready() -> void:
     var skin := _mat(Color(0.82, 0.62, 0.48))
     var oliv := _mat(Color(0.29, 0.36, 0.16))
     var dark := _mat(Color(0.18, 0.23, 0.1))
+    camo_o = oliv
+    camo_d = dark
     var gunm := _mat(Color(0.09, 0.1, 0.11))
     var vest := _mat(Color(0.12, 0.14, 0.17))
     var visor := _mat(Color(0.9, 0.2, 0.15))
@@ -64,6 +74,14 @@ func _ready() -> void:
     _part(model, Vector3(0.25, 0.27, 0.25), Vector3(0, 1.62, 0), skin, true)
     _part(model, Vector3(0.27, 0.12, 0.27), Vector3(0, 1.75, 0), dark, false)
     _part(model, Vector3(0.22, 0.06, 0.04), Vector3(0, 1.64, -0.13), visor, false)
+    bomb_mark = MeshInstance3D.new()
+    var bmb := BoxMesh.new()
+    bmb.size = Vector3(0.3, 0.22, 0.3)
+    bomb_mark.mesh = bmb
+    bomb_mark.material_override = _mat(Color(0.9, 0.1, 0.08))
+    bomb_mark.position = Vector3(0, 2.05, 0)
+    bomb_mark.visible = false
+    model.add_child(bomb_mark)
     for sgn in [-1.0, 1.0]:
         var lp := Node3D.new()
         lp.position = Vector3(0.1 * sgn, 0.72, 0)
@@ -96,6 +114,29 @@ func _part(par: Node3D, sz: Vector3, pos: Vector3, m: Material, shadow: bool) ->
     mi.position = pos
     mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     par.add_child(mi)
+
+# Enemy bots wear a rust camo. Your side stays olive.
+func set_enemy_skin(on: bool) -> void:
+    if on == skin_enemy or camo_o == null:
+        return
+    skin_enemy = on
+    camo_o.albedo_color = Color(0.46, 0.25, 0.13) if on else Color(0.29, 0.36, 0.16)
+    camo_d.albedo_color = Color(0.3, 0.14, 0.08) if on else Color(0.18, 0.23, 0.1)
+
+# Red marker above the head while this bot carries the bomb.
+func set_carrier(on: bool) -> void:
+    if bomb_mark != null:
+        bomb_mark.visible = on
+
+func set_job(kind: String, site: Vector2, site_name: String) -> void:
+    job = kind
+    job_site = site
+    job_name = site_name
+    job_t = 0.0
+
+func clear_job() -> void:
+    job = ""
+    job_t = 0.0
 
 func spawn(s: Vector2) -> void:
     var y: float = main.ground_height(s.x, s.y)
@@ -182,9 +223,16 @@ func _physics_process(dt: float) -> void:
     var fdir := Vector2.ZERO
     var here := Vector2(p.x, p.z)
     if state == 0:
-        var e := tgt - here
+        var goal := job_site if job != "" else tgt
+        var e := goal - here
         var ed := e.length()
-        if ed < 1.5:
+        if job != "":
+            if ed > 1.0:
+                mvd = e / ed
+                sp = 2.6
+                hf = true
+                fdir = mvd
+        elif ed < 1.5:
             _pick_wp()
         else:
             mvd = e / ed
@@ -254,6 +302,10 @@ func _physics_process(dt: float) -> void:
     arms[1].rotation.x = lerpf(sw * 0.6 * mvf, 1.45, aim)
     react -= dt
     cd -= dt
+    if job != "" and state == 0 and not see and here.distance_to(job_site) < 1.2:
+        job_t += dt
+        if job_t >= main.sd_mode.job_time(job):
+            main.sd_mode.bot_job_done(self)
     if aimed and react <= 0.0 and cd <= 0.0 and aim > 0.7 and has_foe:
         _fire(d, foe)
 

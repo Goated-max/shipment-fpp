@@ -1,18 +1,22 @@
 extends Node
 # Search and destroy (offline practice, Desert Foundry only, 2v2).
-# Your side is you and one bot teammate. They start in the south base and attack.
-# The other side is two bots. They start in the north base and defend.
-# Round: 10 s freeze, then 120 s to plant. Plant by holding RLD inside a site for 3 s.
-# The bomb goes off 40 s after the plant, which wins the round for your side.
-# If the other side is all dead, your side wins at once.
+# Your side is you and one bot teammate. The other side is two bots.
+# Each round one of the four players is picked at random to carry the bomb. The side they are on
+# attacks, the other side defends. The carrier plants the bomb by standing in site A or B and holding
+# for 3 s (bots do it on their own). Defenders defuse it by standing next to it for 5 s.
+# The bomb goes off 40 s after the plant, which wins for the attackers.
+# All defenders dead: attackers win at once. All attackers dead before a plant: defenders win.
+# Time runs out before a plant: defenders win.
 # If you die: with no teammate left you lose at once. With a teammate left, the round ends at once
 # and your side wins with a chance equal to its share of the living fighters (teammates / all).
-# If time runs out before a plant, the other side wins. First to 4 round wins takes the match.
+# First to 4 round wins takes the match.
 
 const WIN_ROUNDS := 4
 const FREEZE_T := 10.0
 const LIVE_T := 120.0
 const PLANT_T := 3.0
+const DEFUSE_T := 5.0
+const DEFUSE_R := 2.5
 const FUSE_T := 40.0
 const OVER_T := 4.0
 const MY_SPAWNS: Array[Vector2] = [Vector2(-22, 42), Vector2(-8, 43), Vector2(20, 42), Vector2(-6, 36)]
@@ -27,9 +31,13 @@ var phase_t := 0.0
 var round_no := 0
 var you_wins := 0
 var bots_wins := 0
+var att := 0               # team attacking this round (0 = your side, 1 = the other side)
+var carrier                # the Player or Bot holding the bomb, or null
+var carrier_site := "A"
 var plant_t := 0.0
+var defuse_t := 0.0
 var fuse := 0.0
-var plant_site := ""
+var planted_site := ""
 var bomb: MeshInstance3D
 
 # Site zones on the ground as Rect2(min x, min z, width, depth).
@@ -53,9 +61,24 @@ func active_now() -> bool:
 func blocks_respawn() -> bool:
     return true
 
-# True when holding RLD should plant, so the reload button is not used for it.
+func job_time(kind: String) -> float:
+    return PLANT_T if kind == "plant" else DEFUSE_T
+
+# True when holding RLD should plant or defuse, so the reload button is not used for it.
 func wants_hold() -> bool:
-    return phase == LIVE and not main.player.dead and site_at(main.player.global_position) != ""
+    if phase == LIVE:
+        return carrier == main.player and not main.player.dead and site_at(main.player.global_position) != ""
+    if phase == PLANTED:
+        return _human_defends() and not main.player.dead and _near_bomb(main.player.global_position)
+    return false
+
+func _human_defends() -> bool:
+    return att == 1
+
+func _near_bomb(p: Vector3) -> bool:
+    if bomb == null or not is_instance_valid(bomb):
+        return false
+    return Vector2(p.x, p.z).distance_to(Vector2(bomb.global_position.x, bomb.global_position.z)) < DEFUSE_R
 
 func site_at(p: Vector3) -> String:
     for k in SITES:
@@ -79,16 +102,22 @@ func start_round() -> void:
     phase = FREEZE
     phase_t = FREEZE_T
     plant_t = 0.0
+    defuse_t = 0.0
     fuse = 0.0
-    plant_site = ""
-    if bomb != null and is_instance_valid(bomb):
-        bomb.queue_free()
-    bomb = null
+    planted_site = ""
+    _clear_bomb()
+    _free_bomb()
     main.hud.hide_death()
     main.player.respawn()
     _place_teams()
+    _pick_carrier()
     _show_board()
-    main.mui.popup("ROUND %d" % round_no)
+    var role := "ATTACKER" if att == 0 else "DEFENDER"
+    main.mui.popup("YOU ARE THE %s" % role)
+    if carrier == main.player:
+        main.mui.feed("YOU HAVE THE BOMB", Color(1, 0.4, 0.3))
+    elif carrier != null:
+        main.mui.feed("%s HAS THE BOMB" % (carrier as Bot).role_name, Color(1, 0.4, 0.3))
 
 # Your side (you, then your teammate) starts in the south base. The other side starts in the north base.
 func _place_teams() -> void:
@@ -98,7 +127,45 @@ func _place_teams() -> void:
     for i in main.bots.size():
         var b: Bot = main.bots[i]
         b.team = 0 if i == 0 else 1
+        b.set_enemy_skin(b.team == 1)
+        b.clear_job()
+        b.set_carrier(false)
         b.spawn(_pick_spawn(MY_SPAWNS if b.team == 0 else ENEMY_SPAWNS))
+
+# One of the four players is picked at random to carry the bomb. Their side attacks.
+func _pick_carrier() -> void:
+    var cands: Array = [main.player]
+    for b in main.bots:
+        cands.append(b)
+    var pick = cands[randi() % cands.size()]
+    if pick == main.player:
+        att = 0
+    else:
+        att = (pick as Bot).team
+    _give_bomb(pick)
+
+func _give_bomb(who) -> void:
+    carrier = who
+    carrier_site = "A" if randi() % 2 == 0 else "B"
+    if who == main.player:
+        main.hud.set_bomb(true)
+    else:
+        (who as Bot).set_carrier(true)
+        var c: Vector2 = (SITES[carrier_site] as Rect2).get_center()
+        (who as Bot).set_job("plant", c, carrier_site)
+
+func _clear_bomb() -> void:
+    if carrier == main.player:
+        main.hud.set_bomb(false)
+    elif carrier != null and is_instance_valid(carrier):
+        (carrier as Bot).set_carrier(false)
+        (carrier as Bot).clear_job()
+    carrier = null
+
+func _free_bomb() -> void:
+    if bomb != null and is_instance_valid(bomb):
+        bomb.queue_free()
+    bomb = null
 
 # The spawn farthest from everyone already standing.
 func _pick_spawn(list: Array[Vector2]) -> Vector2:
@@ -127,24 +194,29 @@ func tick(dt: float) -> void:
         LIVE:
             phase_t -= dt
             main.mui.set_timer(maxf(phase_t, 0.0), 0, WIN_ROUNDS)
-            if _alive_on(1) == 0:
-                _end_round(true, "OTHER SIDE DOWN")
+            if _alive_side(1 - att) == 0:
+                _end_round(att, "DEFENDERS DOWN")
             elif main.player.dead:
                 _human_down()
+            elif _alive_side(att) == 0:
+                _end_round(1 - att, "ATTACKERS DOWN")
             elif phase_t <= 0.0:
-                _end_round(false, "TIME UP, NO PLANT")
+                _end_round(1 - att, "TIME UP, NO PLANT")
             else:
+                _carrier_check()
                 _plant_check(dt)
         PLANTED:
             fuse -= dt
             main.mui.set_timer(maxf(fuse, 0.0), 0, WIN_ROUNDS)
-            if _alive_on(1) == 0:
-                _end_round(true, "OTHER SIDE DOWN")
+            if _alive_side(1 - att) == 0:
+                _end_round(att, "DEFENDERS DOWN")
             elif main.player.dead:
                 _human_down()
             elif fuse <= 0.0:
                 _explode()
-                _end_round(true, "BOMB EXPLODED")
+                _end_round(att, "BOMB EXPLODED")
+            else:
+                _defuse_check(dt)
         OVER:
             phase_t -= dt
             if phase_t <= 0.0:
@@ -153,21 +225,28 @@ func tick(dt: float) -> void:
                 else:
                     start_round()
 
-# You are dead. With no teammate left, the round is lost at once. With a teammate left, the round
-# ends at once and your side wins with a chance equal to its share of the living fighters.
-func _human_down() -> void:
-    var mates := _alive_on(0)
-    if mates == 0:
-        _end_round(false, "YOU WERE ELIMINATED")
+# The carrier died before the plant: the bomb goes to a living attacker.
+func _carrier_check() -> void:
+    if carrier == null or carrier == main.player:
         return
-    var foes := _alive_on(1)
-    var chance := float(mates) / float(mates + foes)
-    if randf() < chance:
-        _end_round(true, "TEAMMATE WON IT")
-    else:
-        _end_round(false, "TEAMMATE WAS OVERRUN")
+    if (carrier as Bot).alive:
+        return
+    _clear_bomb()
+    var pool: Array = []
+    if att == 0 and not main.player.dead:
+        pool.append(main.player)
+    for b in main.bots:
+        if b.team == att and b.alive:
+            pool.append(b)
+    if pool.is_empty():
+        return
+    _give_bomb(pool[randi() % pool.size()])
 
+# Only the carrier plants, by standing in a site and holding RLD. Bots plant on their own.
 func _plant_check(dt: float) -> void:
+    if carrier != main.player:
+        plant_t = 0.0
+        return
     var site := site_at(main.player.global_position)
     if site == "" or not main.hud.reload_held or main.player.dead:
         plant_t = 0.0
@@ -178,40 +257,90 @@ func _plant_check(dt: float) -> void:
         _plant(site)
 
 func _plant(site: String) -> void:
-    plant_site = site
+    _clear_bomb()
+    planted_site = site
     fuse = FUSE_T
     phase = PLANTED
     var c := (SITES[site] as Rect2).get_center()
+    _free_bomb()
     bomb = _box(Vector3(c.x, main.ground_height(c.x, c.y) + 0.2, c.y), Vector3(0.5, 0.35, 0.5), Color(0.85, 0.12, 0.1), false)
+    for b in main.bots:
+        if b.team == 1 - att and b.alive:
+            b.set_job("defuse", c, "")
     main.mui.feed("BOMB PLANTED AT %s" % site, Color(1, 0.4, 0.3))
     main.mui.popup("BOMB PLANTED")
+
+# Defenders hold RLD next to the bomb to defuse it.
+func _defuse_check(dt: float) -> void:
+    if not _human_defends() or main.player.dead or not main.hud.reload_held or not _near_bomb(main.player.global_position):
+        defuse_t = 0.0
+        return
+    defuse_t += dt
+    main.mui.popup("DEFUSING  %d%%" % int(defuse_t / DEFUSE_T * 100.0))
+    if defuse_t >= DEFUSE_T:
+        _defused()
+
+func _defused() -> void:
+    _end_round(1 - att, "BOMB DEFUSED")
+
+# Called by a bot when its planting or defusing is finished.
+func bot_job_done(b: Bot) -> void:
+    if phase == LIVE and b.job == "plant" and b == carrier:
+        _plant(carrier_site)
+    elif phase == PLANTED and b.job == "defuse":
+        _defused()
 
 func _explode() -> void:
     if bomb != null and is_instance_valid(bomb):
         main._boom(bomb.global_position)
     main.player.shake(0.6)
 
-func _end_round(you_won: bool, why: String) -> void:
-    if you_won:
+# You are dead. With no teammate left, your side loses at once. With a teammate left, the round
+# ends at once and your side wins with a chance equal to its share of the living fighters.
+func _human_down() -> void:
+    var mates := _alive_bots(0)
+    if mates == 0:
+        _end_round(1, "YOU WERE ELIMINATED")
+        return
+    var foes := _alive_bots(1)
+    var chance := float(mates) / float(mates + foes)
+    if randf() < chance:
+        _end_round(0, "TEAMMATE WON IT")
+    else:
+        _end_round(1, "TEAMMATE WAS OVERRUN")
+
+func _end_round(winner: int, why: String) -> void:
+    if winner == 0:
         you_wins += 1
     else:
         bots_wins += 1
     phase = OVER
     phase_t = OVER_T
-    main.mui.feed(why, Color(1, 0.8, 0.3) if you_won else Color(1, 0.35, 0.35))
-    main.mui.popup("ROUND WON" if you_won else "ROUND LOST")
+    _clear_bomb()
+    _free_bomb()
+    for b in main.bots:
+        b.clear_job()
+    main.mui.feed(why, Color(1, 0.8, 0.3) if winner == 0 else Color(1, 0.35, 0.35))
+    main.mui.popup("ROUND WON" if winner == 0 else "ROUND LOST")
     _show_board()
 
-# Living bots on one side (0 = your side, 1 = the other side).
-func _alive_on(team_id: int) -> int:
+# Living fighters on one side (0 = your side, you included while alive).
+func _alive_side(t: int) -> int:
+    var n := _alive_bots(t)
+    if t == 0 and not main.player.dead:
+        n += 1
+    return n
+
+func _alive_bots(t: int) -> int:
     var n := 0
     for b in main.bots:
-        if b.team == team_id and b.alive:
+        if b.team == t and b.alive:
             n += 1
     return n
 
 func _show_board() -> void:
-    main.set_board("ROUND %d    YOU %d  -  %d THEM" % [round_no, you_wins, bots_wins])
+    var role := "ATTACK" if att == 0 else "DEFEND"
+    main.set_board("ROUND %d    %s    YOU %d - %d THEM" % [round_no, role, you_wins, bots_wins])
 
 # Site markers and the bomb live under the map root, so a map change removes them.
 func _build_markers() -> void:

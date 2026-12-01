@@ -235,6 +235,7 @@ var vig: TextureRect
 var lock_lbl: Label
 var ammo_lbl: Label
 var kills_lbl: Label
+var bomb_lbl: Label
 var hpn_lbl: Label
 var hp_fill: ColorRect
 var stance_lbl: Label
@@ -1138,6 +1139,14 @@ func set_weapon(n: String) -> void:
 
 func _refresh_ammo() -> void:
     ammo_lbl.text = "%s   %d / %d   G%d" % [_wn, _am, _ar, _gn]
+
+func set_bomb(on: bool) -> void:
+    if bomb_lbl == null:
+        bomb_lbl = _lbl(root, "BOMB", 26, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 0.25, 0.2))
+        bomb_lbl.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+        bomb_lbl.offset_top = 214.0
+        bomb_lbl.offset_bottom = 248.0
+    bomb_lbl.visible = on
 
 func set_kills(k: int) -> void:
     kills_lbl.text = "KILLS %d" % k
