@@ -324,7 +324,7 @@ func _weapon(dt: float, sliding: bool) -> void:
         ads = not ads
         if ads:
             hud.lock = false
-    if hud.take("reload"):
+    if hud.take("reload") and not main.sd_blocks_reload():
         _start_reload()
     if hud.take("swap"):
         _swap_to("pistol" if cur != "pistol" else primary_pick)

@@ -198,6 +198,7 @@ var lock := false
 var firing := false
 var aim_fire := false
 var ads_held := false   # ADS button is physically held (used by the sniper)
+var reload_held := false   # RLD button is physically held (used to plant and defuse)
 var sprint_key := false
 var sens := 1.0
 var hp := 100.0
@@ -1143,6 +1144,9 @@ func pick(text: String) -> void:
 func flash(v: float) -> void:
     flash_v = v
 
+func hide_death() -> void:
+    death.hide()
+
 func show_death(k: int) -> void:
     dk_lbl.text = "KILLS %d" % k
     death.show()
@@ -1157,6 +1161,7 @@ func _clear_input() -> void:
     fire_state["fire"] = false
     fire_state["fire2"] = false
     ads_held = false
+    reload_held = false
     for id in BTN_IDS:
         (btns[id] as TouchBtn).set_down(false)
     for k in ev:
@@ -1214,6 +1219,10 @@ func _press(id: String, on: bool) -> void:
             lock = false
     elif id == "ads":
         ads_held = on
+        if on:
+            ev[id] = true
+    elif id == "reload":
+        reload_held = on
         if on:
             ev[id] = true
     elif on:

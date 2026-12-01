@@ -139,7 +139,7 @@ func _physics_process(dt: float) -> void:
         model.rotation.x = -1.5 * minf(1.0, dead_t * 3.0)
         if dead_t > 1.4:
             visible = false
-        if dead_t > 3.5:
+        if dead_t > 3.5 and not main.sd_on():
             spawn(main.spawn_point(self))
         return
     var pl := main.player

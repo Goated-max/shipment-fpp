@@ -51,6 +51,9 @@ func _ready() -> void:
         bots.append(b)
         b.set_role(["rusher", "strafer", "soldier"][i])
         b.spawn(spawn_point(b))
+    sd_mode = SearchDestroy.new()
+    add_child(sd_mode)
+    sd_mode.start(self)
 
 func _env() -> void:
     var env := Environment.new()
@@ -87,6 +90,10 @@ func start_mp() -> void:
     hud.start_match()
 
 func _on_respawn() -> void:
+    if sd_on() and sd_mode.blocks_respawn():
+        hud.show_death(kills)
+        mui.popup("WAIT FOR THE NEXT ROUND")
+        return
     player.respawn()
     Net.request_respawn(player.global_position)
 
@@ -457,6 +464,9 @@ var match_over := false
 func _match_tick(dt: float) -> void:
     if Net.active or get_tree().paused:
         return
+    if sd_on():
+        sd_mode.tick(dt)
+        return
     if not match_started:
         match_started = true
         match_t = MATCH_TIME
@@ -500,7 +510,15 @@ func reset_match() -> void:
     player.respawn()
     match_t = MATCH_TIME
     match_over = false
+    if sd_mode != null:
+        sd_mode.restart()
     get_tree().paused = false
+
+func sd_on() -> bool:
+    return sd_mode != null and sd_mode.active_now()
+
+func sd_blocks_reload() -> bool:
+    return sd_on() and sd_mode.wants_hold()
 
 func on_player_death() -> void:
     deaths += 1
@@ -534,7 +552,7 @@ func damage_bot(b, amount: float, head: bool) -> void:
         var nm := "%s %d" % [b.role_name, bots.find(b) + 1]
         mui.feed("YOU  >  %s%s" % [nm, "   HEADSHOT" if head else ""], Color(1, 0.8, 0.3))
         mui.popup("HEADSHOT +150" if head else "ELIMINATED +100")
-        if kills >= KILL_GOAL:
+        if kills >= KILL_GOAL and not sd_on():
             end_match("GOAL REACHED")
     else:
         hud.hitmark(head)
@@ -637,6 +655,7 @@ var world_env: WorldEnvironment
 var main_sun: DirectionalLight3D
 
 var offline_map := "shipment"   # chosen with the map buttons in the menu
+var sd_mode: SearchDestroy
 
 func pick_map_id() -> String:
     return offline_map
@@ -650,6 +669,8 @@ func choose_offline_map(id: String) -> void:
     for b in bots:
         b.spawn(spawn_point(b))
     player.respawn()
+    if sd_mode != null:
+        sd_mode.restart()
 
 func _load_map(id: String) -> void:
     if map_root != null:
