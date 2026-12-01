@@ -183,7 +183,7 @@ func _physics_process(dt: float) -> void:
     var firing: bool = hud.firing
     if firing:
         hud.lock = false   # holding fire never keeps sprint lock
-    var mv: Vector2 = hud.mv
+    var mv: Vector2 = Vector2.ZERO if main.sd_locked() else hud.mv
     var mvmag := minf(1.0, mv.length())
     var wish := basis * Vector3(mv.x, 0.0, -mv.y)
     if wish.length() > 0.001:

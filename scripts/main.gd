@@ -517,6 +517,9 @@ func reset_match() -> void:
 func sd_on() -> bool:
     return sd_mode != null and sd_mode.active_now()
 
+func sd_locked() -> bool:
+    return sd_on() and sd_mode.locked_now()
+
 func sd_blocks_reload() -> bool:
     return sd_on() and sd_mode.wants_hold()
 

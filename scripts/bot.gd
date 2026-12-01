@@ -42,6 +42,7 @@ var job := ""           # "plant" or "defuse" while this bot has a bomb job
 var job_site := Vector2.ZERO
 var job_name := ""
 var job_t := 0.0
+var job_busy := false   # a plant or defuse has started and cannot be stopped
 var hvel := Vector2.ZERO      # horizontal velocity, eased so starts, stops and turns take time
 var slide_t := 0.0            # time left in a slide
 var cover_on := false
@@ -139,10 +140,12 @@ func set_job(kind: String, site: Vector2, site_name: String) -> void:
     job_site = site
     job_name = site_name
     job_t = 0.0
+    job_busy = false
 
 func clear_job() -> void:
     job = ""
     job_t = 0.0
+    job_busy = false
 
 # A teammate spotted an enemy: come and help, from where they saw it.
 func hear(pos: Vector3) -> void:
@@ -380,6 +383,15 @@ func _physics_process(dt: float) -> void:
                 sp = float(role["speed"])
             face = mvd
 
+    # a plant or defuse cannot be stopped: once the bot reaches the spot it holds it, even under fire
+    if not job_busy and (job == "plant" or job == "defuse") and here.distance_to(job_site) < 1.2:
+        job_busy = true
+    if job_busy:
+        mvd = Vector2.ZERO
+        sp = 0.0
+        if has_foe and see:
+            can_shoot = true
+
     # movement with momentum: the bot eases into its speed, and a slide gives a short burst
     var boost := 1.0
     if slide_t > 0.0:
@@ -416,10 +428,11 @@ func _physics_process(dt: float) -> void:
     if can_shoot and has_foe and see and react <= 0.0 and cd <= 0.0 and err < 0.12:
         _fire(d, foe)
 
-    # planting and defusing: finish the job while standing on the spot and unseen
-    if job != "" and state == 0 and not see and here.distance_to(job_site) < 1.2:
+    # finish the plant or defuse; it does not wait for the bot to be unseen
+    if job_busy and job != "":
         job_t += dt
         if job_t >= main.sd_mode.job_time(job):
+            job_busy = false
             main.sd_mode.bot_job_done(self)
 
     # stuck detection (once a second)

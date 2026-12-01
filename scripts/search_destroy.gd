@@ -3,7 +3,7 @@ extends Node
 # Your side is you and one bot teammate. The other side is two bots.
 # Each round one of the four players is picked at random to carry the bomb. The side they are on
 # attacks, the other side defends. The carrier plants the bomb by standing in site A or B and holding
-# for 3 s (bots do it on their own). Defenders defuse it by standing next to it for 5 s.
+# for 5 s (bots do it on their own). Once started it cannot be stopped. Defenders defuse it the same way, for 5 s.
 # The bomb goes off 40 s after the plant, which wins for the attackers.
 # All defenders dead: attackers win at once. All attackers dead before a plant: defenders win.
 # Time runs out before a plant: defenders win.
@@ -40,6 +40,9 @@ var fuse := 0.0
 var planted_site := ""
 var bomb: MeshInstance3D
 var beacon: MeshInstance3D
+var plant_busy := false
+var defuse_busy := false
+var plant_pending := "A"
 
 # Site zones on the ground as Rect2(min x, min z, width, depth).
 var SITES := {
@@ -92,6 +95,7 @@ func restart() -> void:
     bots_wins = 0
     round_no = 0
     _build_markers()
+    _assign_teams()
     if not map_ok():
         active = false
         return
@@ -106,12 +110,17 @@ func start_round() -> void:
     defuse_t = 0.0
     fuse = 0.0
     planted_site = ""
+    plant_busy = false
+    defuse_busy = false
     _clear_bomb()
     _free_bomb()
+    for b in main.bots:
+        b.clear_job()
+        b.set_carrier(false)
     main.hud.hide_death()
     main.player.respawn()
-    _place_teams()
     _pick_carrier()
+    _place_teams()
     _assign_jobs()
     _show_board()
     var role := "ATTACKER" if att == 0 else "DEFENDER"
@@ -121,29 +130,45 @@ func start_round() -> void:
     elif carrier != null:
         main.mui.feed("%s HAS THE BOMB" % (carrier as Bot).role_name, Color(1, 0.4, 0.3))
 
-# Your side (you, then your teammate) starts in the south base. The other side starts in the north base.
+# The attackers start in the north base, where the enemy bots started. The defenders start in the south base.
 func _place_teams() -> void:
-    var ps := _pick_spawn(MY_SPAWNS)
+    var my_zone: Array[Vector2] = ENEMY_SPAWNS if att == 0 else MY_SPAWNS
+    var en_zone: Array[Vector2] = MY_SPAWNS if att == 0 else ENEMY_SPAWNS
+    var ps := _pick_spawn(my_zone)
     main.player.position = Vector3(ps.x, main.ground_height(ps.x, ps.y) + 0.2, ps.y)
     main.player.velocity = Vector3.ZERO
     for i in main.bots.size():
         var b: Bot = main.bots[i]
+        b.spawn(_pick_spawn(my_zone if b.team == 0 else en_zone))
+
+# Bot 0 fights on your side, the other bots on the other side. Enemies wear the rust camo.
+func _assign_teams() -> void:
+    for i in main.bots.size():
+        var b: Bot = main.bots[i]
         b.team = 0 if i == 0 else 1
         b.set_enemy_skin(b.team == 1)
-        b.clear_job()
-        b.set_carrier(false)
-        b.spawn(_pick_spawn(MY_SPAWNS if b.team == 0 else ENEMY_SPAWNS))
+
+# True while a plant or defuse has started. Movement is locked during it.
+func locked_now() -> bool:
+    return plant_busy or defuse_busy
+
+
 
 # The plant or defuse button shows only when it can be used right now.
 func _update_plant_ui() -> void:
     var show := false
     var text := "PLANT"
-    if phase == LIVE and carrier == main.player and not main.player.dead and site_at(main.player.global_position) != "":
+    if plant_busy:
         show = true
-        text = "PLANT %d%%" % int(plant_t / PLANT_T * 100.0)
+        text = "PLANTING %d%%" % int(plant_t / PLANT_T * 100.0)
+    elif defuse_busy:
+        show = true
+        text = "DEFUSING %d%%" % int(defuse_t / DEFUSE_T * 100.0)
+    elif phase == LIVE and carrier == main.player and not main.player.dead and site_at(main.player.global_position) != "":
+        show = true
     elif phase == PLANTED and _human_defends() and not main.player.dead and _near_bomb(main.player.global_position):
         show = true
-        text = "DEFUSE %d%%" % int(defuse_t / DEFUSE_T * 100.0)
+        text = "DEFUSE"
     main.hud.set_plant_btn(show, text)
 
 # Before the plant: the attackers hold the carrier site, and the defenders spread across both sites.
@@ -278,20 +303,29 @@ func _carrier_check() -> void:
     _give_bomb(pool[randi() % pool.size()])
 
 # Only the carrier plants, by standing in a site and holding the PLANT button. Bots plant on their own.
+# Planting starts when you hold PLANT in a site. From then on it cannot be stopped: you are locked
+# in place and it finishes after PLANT_T seconds, even if you let go. Dying cancels it.
 func _plant_check(dt: float) -> void:
-    if carrier != main.player or not main.hud.plant_held or main.player.dead:
+    if carrier != main.player or main.player.dead:
         plant_t = 0.0
+        plant_busy = false
         return
-    var site := site_at(main.player.global_position)
-    if site == "":
+    if not plant_busy:
+        if not main.hud.plant_held:
+            return
+        var site := site_at(main.player.global_position)
+        if site == "":
+            return
+        plant_busy = true
+        plant_pending = site
         plant_t = 0.0
-        return
     plant_t += dt
     if plant_t >= PLANT_T:
-        _plant(site)
+        _plant(plant_pending)
 
 func _plant(site: String) -> void:
     _clear_bomb()
+    plant_busy = false
     planted_site = site
     fuse = FUSE_T
     phase = PLANTED
@@ -309,10 +343,17 @@ func _plant(site: String) -> void:
     _show_board()
 
 # Defenders hold the DEFUSE button next to the bomb to defuse it.
+# Defusing works the same way: once started it finishes after DEFUSE_T seconds, and dying cancels it.
 func _defuse_check(dt: float) -> void:
-    if not _human_defends() or main.player.dead or not main.hud.plant_held or not _near_bomb(main.player.global_position):
+    if not _human_defends() or main.player.dead:
         defuse_t = 0.0
+        defuse_busy = false
         return
+    if not defuse_busy:
+        if not main.hud.plant_held or not _near_bomb(main.player.global_position):
+            return
+        defuse_busy = true
+        defuse_t = 0.0
     defuse_t += dt
     if defuse_t >= DEFUSE_T:
         _defused()
@@ -353,6 +394,8 @@ func _end_round(winner: int, why: String) -> void:
         bots_wins += 1
     phase = OVER
     phase_t = OVER_T
+    plant_busy = false
+    defuse_busy = false
     _clear_bomb()
     _free_bomb()
     for b in main.bots:
