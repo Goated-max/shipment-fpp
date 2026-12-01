@@ -4,9 +4,9 @@ extends CharacterBody3D
 # Behaviour profiles. close/far: strafe distances, engage: range to start shooting,
 # speed: chase speed, strafe: circling speed, rate/burst: fire cadence, spread: accuracy scale.
 const ROLES := {
-    "rusher": {"name": "RUSHER", "close": 3.5, "far": 7.0, "engage": 14.0, "speed": 4.4, "strafe": 2.9, "rate": 0.11, "burst": 6, "spread": 1.3},
-    "strafer": {"name": "STRAFER", "close": 13.0, "far": 21.0, "engage": 26.0, "speed": 3.0, "strafe": 2.0, "rate": 0.2, "burst": 3, "spread": 0.8},
-    "soldier": {"name": "SOLDIER", "close": 9.0, "far": 17.0, "engage": 22.0, "speed": 3.6, "strafe": 2.3, "rate": 0.16, "burst": 4, "spread": 1.0},
+    "rusher": {"name": "RUSHER", "close": 3.5, "far": 7.0, "engage": 30.0, "speed": 4.4, "strafe": 2.9, "rate": 0.11, "burst": 6, "spread": 1.3},
+    "strafer": {"name": "STRAFER", "close": 13.0, "far": 21.0, "engage": 60.0, "speed": 3.0, "strafe": 2.0, "rate": 0.2, "burst": 3, "spread": 0.8},
+    "soldier": {"name": "SOLDIER", "close": 9.0, "far": 17.0, "engage": 45.0, "speed": 3.6, "strafe": 2.3, "rate": 0.16, "burst": 4, "spread": 1.0},
 }
 var role: Dictionary = ROLES["soldier"]
 var role_name := "SOLDIER"
@@ -308,7 +308,7 @@ func _physics_process(dt: float) -> void:
     if lt <= 0.0:
         lt = 0.2 + randf() * 0.1
         see = false
-        if has_foe and d < 40.0:
+        if has_foe and d < 80.0:
             var o := p + Vector3(0, 1.6, 0)
             var tp := pp + Vector3(0, 1.2, 0)
             var ln := o.distance_to(tp)
@@ -319,11 +319,14 @@ func _physics_process(dt: float) -> void:
                 var rp: Vector3 = r["position"]
                 see = o.distance_to(rp) > ln - 0.4
         if see:
+            var fwd := Vector2(-sin(yaw), -cos(yaw))
+            see = fwd.dot(tov) > -0.34
+        if see:
             _share(pp)
 
     var was := state
-    if see and d < 30.0:
-        state = 2 if d < float(role["engage"]) else 1
+    if see and d < 80.0:
+        state = 2
         last = Vector2(pp.x, pp.z)
         lost = 0.0
     elif state > 0:
@@ -394,6 +397,9 @@ func _physics_process(dt: float) -> void:
             sp = float(role["strafe"])
             face = tov
             can_shoot = true
+            if d > float(role["engage"]):
+                mvd = tov
+                sp = float(role["speed"])
         else:
             var e3 := last - here
             var ed3 := e3.length()
@@ -501,7 +507,7 @@ func _fire(d: float, foe) -> void:
     var c: Vector3 = foe.global_position + Vector3(0, 1.1, 0) + Vector3(fv.x, 0.0, fv.z) * 0.2
     var dir := (c - o).normalized()
     # spread grows with distance
-    var e := (0.012 + d * 0.0011) * float(role["spread"])
+    var e := (0.004 + d * 0.00025) * float(role["spread"])
     if hvel.length() > 2.0:
         e *= 1.6
     dir += Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * 2.0 * e
@@ -521,7 +527,7 @@ func _fire(d: float, foe) -> void:
     n += 1
     cd = (0.7 + randf() * 0.5) if n % int(role["burst"]) == 0 else float(role["rate"])
     if hit:
-        foe.hurt(8.0, global_position)
+        foe.hurt(20.0, global_position)
 
 func set_role(id: String) -> void:
     role = ROLES[id]
