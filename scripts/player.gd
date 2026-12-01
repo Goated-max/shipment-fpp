@@ -23,7 +23,7 @@ const WEAPONS := {
     "smg": {"name": "VIPER", "cat": "SMG", "mag": 30, "max": 120, "rate": 0.07, "auto": true, "spread": 0.012, "dmg": 0.83, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.1, -0.21), "move": 1.05, "ads_speed": 13.0, "fo_start": 15.0, "fo_end": 45.0, "reload": 1.6},
     "lmg": {"name": "WARDEN", "cat": "LMG", "mag": 100, "max": 200, "rate": 0.09, "auto": true, "spread": 0.016, "dmg": 1.1, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.1, -0.21), "move": 0.8, "ads_speed": 6.5, "recoil": 1.3, "reload": 3.0, "fo_start": 25.0, "fo_end": 70.0},
     "sniper": {"name": "LONGSHOT", "cat": "Sniper", "mag": 5, "max": 5, "rate": 0.5, "auto": false, "spread": 0.004, "dmg": 1.0, "zdmg": {"upper": 100.0, "head": 100.0, "lower": 100.0}, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.12, 0.0), "move": 0.85, "ads_move": 0.4, "ads_speed": 4.5, "recoil": 0.5, "reload": 3.0},
-    "shotgun": {"name": "BREACHER", "cat": "Shotgun", "mag": 6, "max": 24, "rate": 0.8, "auto": false, "spread": 0.0, "pellets": 12, "pspread": 0.06, "range": 25.0, "dmg": 1.0, "zdmg": {"upper": 9.0, "head": 12.0, "lower": 5.0}, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.1, -0.21), "move": 1.0, "recoil": 1.4, "reload": 3.0, "fo_start": 6.0, "fo_end": 16.0},
+    "shotgun": {"name": "BREACHER", "cat": "Shotgun", "mag": 6, "max": 24, "rate": 0.25, "auto": false, "spread": 0.0, "pellets": 12, "pspread": 0.06, "range": 25.0, "dmg": 1.0, "zdmg": {"upper": 9.0, "head": 12.0, "lower": 5.0}, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.1, -0.21), "move": 1.0, "recoil": 1.4, "reload": 3.0, "fo_start": 6.0, "fo_end": 16.0},
     "marksman": {"name": "HAWK", "cat": "Marksman", "mag": 10, "max": 60, "rate": 0.14, "auto": false, "spread": 0.008, "dmg": 1.0, "zdmg": {"upper": 48.0, "head": 96.0, "lower": 30.0}, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.11, -0.088), "move": 0.95, "recoil": 1.0, "reload": 2.2, "fo_start": 30.0, "fo_end": 80.0},
     "pistol": {"name": "PISTOL", "mag": 12, "max": 60, "rate": 0.2, "auto": false, "spread": 0.008, "dmg": 1.2, "hip": Vector3(0.17, -0.14, -0.38), "ads": Vector3(0.0, -0.09, -0.2)},
 }
@@ -304,6 +304,7 @@ func _start_reload() -> void:
     shell_total = mini(int(WEAPONS[cur]["mag"]) - mag, reserve)
     shells_added = 0
     reload_fire_req = false
+    shot_queued = false
     ads = false
 
 func _weapon(dt: float, sliding: bool) -> void:
@@ -422,9 +423,14 @@ func _weapon(dt: float, sliding: bool) -> void:
         (rparts["bolt"] as Node3D).position = (rrest["bolt"][0] as Vector3) + Vector3(0, 0, 0.1 * sin(PI * (1.0 - bolt_t / 0.5)))
     if pump_t > 0.0 and not reloading and rparts.has("pump"):
         pump_t -= dt
-        (rparts["pump"] as Node3D).position = (rrest["pump"][0] as Vector3) + Vector3(0, 0, 0.08 * sin(PI * (1.0 - maxf(pump_t, 0.0) / 0.5)))
+        (rparts["pump"] as Node3D).position = (rrest["pump"][0] as Vector3) + Vector3(0, 0, 0.08 * sin(PI * (1.0 - maxf(pump_t, 0.0) / float(WEAPONS[cur]["rate"])))
     var fire_now: bool = firing and not sniper and (bool(WEAPONS[cur]["auto"]) or not was_firing)
     was_firing = firing
+    if cur == "shotgun" and fire_now and cd > 0.0 and not reloading:
+        shot_queued = true
+    if cur == "shotgun" and shot_queued and cd <= 0.0 and not reloading:
+        shot_queued = false
+        fire_now = true
     if fire_now and not reloading and cd <= 0.0 and swap_t <= 0.0:
         if mag > 0:
             _shoot()
@@ -478,7 +484,7 @@ func _shoot() -> void:
     flash_mesh.visible = true
     flash_t = 0.045
     if rparts.has("pump"):
-        pump_t = 0.5
+        pump_t = float(WEAPONS[cur]["rate"])
     var aa := 1.0 - 0.55 * ads_t
     kick = minf(1.0, kick + 0.7 * aa)
     recoil_p = minf(0.35, recoil_p + (0.0065 + minf(float(shots), 24.0) * 0.0002) * aa * float(WEAPONS[cur].get("recoil", 1.0)))
@@ -814,6 +820,7 @@ var throw_land := Vector3.ZERO   # world point where the thrown magazine lands
 var shell_total := 0            # shells to load in this reload
 var shells_added := 0           # shells loaded so far in this reload
 var reload_fire_req := false    # fire was pressed during the reload
+var shot_queued := false        # shotgun: a tap came in during the cooldown
 var rparts := {}   # part name -> node that moves during a reload
 var rrest := {}    # part name -> [position, rotation] at rest
 var scope_body: Array = []   # scope parts hidden while aiming through the scope
@@ -1163,8 +1170,8 @@ func _end_shotgun_reload(shoot: bool) -> void:
     reloading = false
     reload_fire_req = false
     hud.set_ammo(mag, reserve)
-    if shoot and cd <= 0.0 and swap_t <= 0.0 and mag > 0:
-        _shoot()
+    if shoot and mag > 0:
+        shot_queued = true
 
 # BREACHER pose: the gun tilts up and to the left, the left hand takes each shell from the body,
 # carries it to the loading port on the left of the receiver, pushes it in and returns to the body.
