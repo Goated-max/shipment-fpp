@@ -527,7 +527,7 @@ func _fire(d: float, foe) -> void:
     n += 1
     cd = (0.7 + randf() * 0.5) if n % int(role["burst"]) == 0 else float(role["rate"])
     if hit:
-        foe.hurt(20.0, global_position)
+        foe.hurt(8.0, global_position)
 
 func set_role(id: String) -> void:
     role = ROLES[id]
