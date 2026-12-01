@@ -799,7 +799,7 @@ func _build_marksman_model() -> void:
     _box(gun, Vector3(0.038, 0.12, 0.05), Vector3(0, -0.09, 0.13), pl)           # grip
     _box(gun, Vector3(0.05, 0.08, 0.26), Vector3(0, -0.01, 0.3), tanm)           # stock
     _box(gun, Vector3(0.04, 0.03, 0.12), Vector3(0, 0.03, 0.22), gm)             # cheek riser
-    _hands(-0.3)
+    _hands(-0.3, true)
     _add_muzzle(-0.8, 0.03)
 
 # ---------- reload animations: each weapon moves its own named parts (p goes 0 -> 1 over the reload) ----------
