@@ -365,6 +365,7 @@ func _build_elements() -> void:
         b.kind = id
         _reg(id, b)
         btns[id] = b
+    (btns["plant"] as TouchBtn).visible = false
     radar = Radar.new()
     radar.hud = self
     _reg("radar", radar)
@@ -496,6 +497,10 @@ func _toggle_mode() -> void:
 
 func _pick_map(id: String) -> void:
     map_sel = id
+    if id != "desert":
+        mode_sel = "ffa"
+        if mode_lbl != null:
+            mode_lbl.text = _mode_text()
     map_picked.emit(id)
 
 func _play_map(id: String) -> void:

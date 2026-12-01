@@ -98,6 +98,7 @@ func restart() -> void:
     _assign_teams()
     if not map_ok():
         active = false
+        main.hud.set_plant_btn(false, "PLANT")
         return
     active = true
     start_round()
