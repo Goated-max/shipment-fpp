@@ -481,6 +481,15 @@ func _button_in(box: Control, text: String, cb: Callable) -> void:
 
 var map_sel := "shipment"
 var mapsel: ColorRect
+var mode_sel := "sd"   # "sd" = search and destroy, "ffa" = free for all
+var mode_lbl: Label
+
+func _mode_text() -> String:
+    return "SEARCH AND DESTROY" if mode_sel == "sd" else "FREE FOR ALL"
+
+func _toggle_mode() -> void:
+    mode_sel = "ffa" if mode_sel == "sd" else "sd"
+    mode_lbl.text = _mode_text()
 
 func _pick_map(id: String) -> void:
     map_sel = id
@@ -513,6 +522,9 @@ func _build_mapsel() -> void:
     vb.add_theme_constant_override("separation", 14)
     sc.add_child(vb)
     _lbl(vb, "CHOOSE MAP", 40, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 0.7, 0))
+    _lbl(vb, "MODE", 22, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.8))
+    mode_lbl = _lbl(vb, _mode_text(), 26, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 0.7, 0))
+    _button_in(vb, "SWITCH MODE", _toggle_mode)
     _button_in(vb, "SHIPMENT", _play_map.bind("shipment"))
     _button_in(vb, "DESERT FOUNDRY", _play_map.bind("desert"))
     _lbl(vb, "MULTIPLAYER", 22, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.8))

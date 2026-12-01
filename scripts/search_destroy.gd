@@ -37,8 +37,9 @@ func start(m: Main) -> void:
     main = m
     restart()
 
+# The rules run only on Desert Foundry, and only when search and destroy is chosen.
 func map_ok() -> bool:
-    return main.map_id == "desert"
+    return main.map_id == "desert" and main.game_mode == "sd"
 
 func active_now() -> bool:
     return active and map_ok()

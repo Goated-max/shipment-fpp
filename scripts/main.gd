@@ -657,6 +657,7 @@ var main_sun: DirectionalLight3D
 var offline_map := "shipment"   # chosen with the map buttons in the menu
 var sd_mode
 const SearchDestroyScript := preload("res://scripts/search_destroy.gd")
+var game_mode := "sd"   # "sd" or "ffa", chosen in the map menu
 
 func pick_map_id() -> String:
     return offline_map
@@ -664,7 +665,15 @@ func pick_map_id() -> String:
 # Called by the menu when a map button is tapped (single player only).
 func choose_offline_map(id: String) -> void:
     offline_map = id
-    if Net.active or map_id == id:
+    var new_mode: String = hud.mode_sel
+    var mode_changed: bool = new_mode != game_mode
+    game_mode = new_mode
+    if Net.active:
+        return
+    if mode_changed:
+        reset_match()
+        return
+    if map_id == id:
         return
     _load_map(id)
     for b in bots:
