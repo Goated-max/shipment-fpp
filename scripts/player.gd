@@ -799,6 +799,7 @@ func _build_marksman_model() -> void:
     _box(gun, Vector3(0.038, 0.12, 0.05), Vector3(0, -0.09, 0.13), pl)           # grip
     _box(gun, Vector3(0.05, 0.08, 0.26), Vector3(0, -0.01, 0.3), tanm)           # stock
     _box(gun, Vector3(0.04, 0.03, 0.12), Vector3(0, 0.03, 0.22), gm)             # cheek riser
+    _rpart("spare", _box(gun, Vector3(0.034, 0.17, 0.05), Vector3(-0.2, -0.2, -0.3), pl))
     _hands(-0.3, true)
     _add_muzzle(-0.8, 0.03)
 
@@ -1062,6 +1063,68 @@ func _pose_sniper(p: float) -> Vector3:
     # Gun rolls about 10 degrees to show the well, then comes back level for aim.
     return Vector3(0.0, 0.0, 0.17 * _hold(t, 0.0, 0.20, 2.10, 2.60))
 
+# HAWK (DMR) reload, 2.2 s: the gun rolls to show the well, the left hand pulls the magazine down,
+# winds up and flicks it away. It flies in an arc with a spin and lands. The hand fetches a fresh
+# magazine from the body and seats it, then the right hand pulls the charging handle back.
+func _pose_marksman(p: float) -> Vector3:
+    var t: float = p * float(WEAPONS["marksman"]["reload"])
+    var M: Vector3 = rrest["mag"][0]          # magazine in the well
+    var MR: Vector3 = rrest["mag"][1]         # its angled rest rotation
+    var Rg: Vector3 = rrest["lglove"][0]      # left hand at the forward grip
+    var RR: Vector3 = rrest["rglove"][0]      # right hand at the grip
+    var CH: Vector3 = rrest["charge"][0]      # charging handle at rest
+    var G := Vector3(-0.04, -0.13, -0.02)     # left hand on the magazine
+    var P := Vector3(-0.04, -0.27, 0.02)      # hand pulls the magazine down
+    var W := Vector3(-0.12, -0.22, 0.22)      # windup: hand back toward the shoulder
+    var F := Vector3(-0.20, -0.20, -0.20)     # flick: hand snaps forward and releases
+    var B := Vector3(0.05, -0.95, 0.2)        # hand drops to the body, out of view
+    var B2 := Vector3(0.05, -0.6, 0.2)        # hand pulls the fresh magazine up
+    var UP := Vector3(0.0, 0.02, 0.0)         # seating push
+    var D: Vector3 = M - G                    # magazine offset while held
+    var CHG: Vector3 = CH + Vector3(0.0, -0.02, 0.0)   # right hand on the charging handle
+    var BACK := Vector3(0.0, 0.0, 0.08)       # charging handle pulled back
+
+    # Left hand: grip, pull down, wind up, flick away, fetch from the body, seat, return to the handguard.
+    var tL := [0.0, 0.20, 0.40, 0.50, 0.58, 0.64, 0.95, 1.05, 1.25, 1.33, 1.40, 1.50, 2.2]
+    var vL := [Rg, G, G, P, W, F, B, B2, G, G + UP, G, Rg, Rg]
+    var hand: Vector3 = _keys(t, tL, vL)
+    (rparts["lglove"] as Node3D).position = hand
+
+    # Magazine: stays in the well, rides the hand while pulled, is thrown in an arc, then the fresh one seats.
+    var g: Transform3D = gun.global_transform
+    var mag: Node3D = rparts["mag"]
+    if t < 0.20:
+        mag.position = M
+        mag.rotation = MR
+    elif t < 0.64:
+        mag.position = hand + D
+        mag.rotation = MR
+    elif t < 1.10:
+        var u := clampf((t - 0.64) / 0.46, 0.0, 1.0)
+        var start: Vector3 = g * (F + D)
+        var world := start.lerp(throw_land, u) + Vector3(0.0, 0.4 * 4.0 * u * (1.0 - u), 0.0)   # gravity-like arc
+        mag.position = g.affine_inverse() * world
+        mag.rotation = Vector3(u * TAU * 2.0, u * 0.6, 0.0)                                       # tumbling spin
+    else:
+        mag.position = M + UP * _hold(t, 1.25, 1.33, 1.36, 1.42)
+        mag.rotation = MR
+    _vis("mag", t < 1.10 or t >= 1.25)
+    if t >= 1.10 and not mag_dropped:
+        mag_dropped = true
+        _drop_world_mag(Vector3(0.034, 0.17, 0.05))
+
+    # Fresh magazine: rides in the hand from the body to the well.
+    (rparts["spare"] as Node3D).position = hand + D
+    _vis("spare", t >= 0.95 and t < 1.25)
+
+    # Right hand: reaches up, pulls the charging handle back, lets go, returns to the grip.
+    var tR := [0.0, 1.40, 1.52, 1.66, 1.76, 2.00, 2.2]
+    _abs_keys("rglove", t, tR, [RR, RR, CHG, CHG + BACK, CHG, RR, RR])
+    _abs_keys("charge", t, tR, [CH, CH, CH, CH + BACK, CH, CH, CH])
+
+    # Gun rolls about 6 degrees to show the well, then comes back level.
+    return Vector3(0.0, 0.0, 0.10 * _hold(t, 0.0, 0.20, 1.25, 1.40))
+
 func _reload_pose(p: float) -> Vector3:
     match cur:
         "pistol":
@@ -1082,9 +1145,7 @@ func _reload_pose(p: float) -> Vector3:
             var tilt := _hold(p, 0.0, 0.1, 0.45, 0.55)
             return Vector3(0.2 * tilt, 0, 0.1 * tilt)
         "marksman":
-            _move("mag", p, 0.0, 0.3, 0.65, 0.95, Vector3(0, -0.2, 0.0))
-            _move("charge", p, 0.8, 0.85, 0.9, 0.98, Vector3(0, 0, 0.08))
-            return Vector3(0, 0, 0.1 * _hold(p, 0.0, 0.3, 0.65, 0.95))
+            return _pose_marksman(p)
         "assault":
             return _pose_assault(p)
         _:
