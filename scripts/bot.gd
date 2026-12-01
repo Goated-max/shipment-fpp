@@ -10,6 +10,7 @@ const ROLES := {
 }
 var role: Dictionary = ROLES["soldier"]
 var role_name := "SOLDIER"
+var team := -1          # search and destroy: 0 = your side, 1 = the other side, -1 = no team
 
 var main: Main
 var hp := 96.0
@@ -142,8 +143,9 @@ func _physics_process(dt: float) -> void:
         if dead_t > 3.5 and not main.sd_on():
             spawn(main.spawn_point(self))
         return
-    var pl := main.player
-    var pp := pl.global_position
+    var foe := _pick_foe()
+    var has_foe := foe != null and _foe_alive(foe)
+    var pp: Vector3 = foe.global_position if has_foe else global_position
     var p := global_position
     var dv := Vector2(pp.x - p.x, pp.z - p.z)
     var d := maxf(dv.length(), 0.001)
@@ -152,7 +154,7 @@ func _physics_process(dt: float) -> void:
     if lt <= 0.0:
         lt = 0.2 + randf() * 0.1
         see = false
-        if d < 40.0 and pl.hp > 0.0:
+        if has_foe and d < 40.0:
             var o := p + Vector3(0, 1.6, 0)
             var tp := pp + Vector3(0, 1.2, 0)
             var ln := o.distance_to(tp)
@@ -252,14 +254,51 @@ func _physics_process(dt: float) -> void:
     arms[1].rotation.x = lerpf(sw * 0.6 * mvf, 1.45, aim)
     react -= dt
     cd -= dt
-    if aimed and react <= 0.0 and cd <= 0.0 and aim > 0.7 and pl.hp > 0.0:
-        _fire(d)
+    if aimed and react <= 0.0 and cd <= 0.0 and aim > 0.7 and has_foe:
+        _fire(d, foe)
 
-func _fire(d: float) -> void:
+# Who this bot fights right now. Free for all (or no team): the player.
+# Search and destroy: the other side fights your side, and your side fights the other side.
+func _pick_foe() -> Node3D:
+    if team < 0 or not main.sd_on():
+        return main.player
+    var cands: Array = []
+    if team == 1:
+        if main.player.hp > 0.0:
+            cands.append(main.player)
+        for b in main.bots:
+            if b != self and b.alive and b.team == 0:
+                cands.append(b)
+    else:
+        for b in main.bots:
+            if b != self and b.alive and b.team == 1:
+                cands.append(b)
+    var best: Node3D = null
+    var bd := 1.0e9
+    for c in cands:
+        var dd := (c as Node3D).global_position.distance_to(global_position)
+        if dd < bd:
+            bd = dd
+            best = c
+    return best
+
+func _foe_alive(f) -> bool:
+    if f is Bot:
+        return (f as Bot).alive
+    return (f as Player).hp > 0.0
+
+# Hit by the player, or by a bot from the other side in search and destroy.
+func hurt(dmg: float, _src := Vector3.ZERO) -> void:
+    if not alive:
+        return
+    hp -= dmg
+    if hp <= 0.0:
+        die()
+
+func _fire(d: float, foe) -> void:
     main.bot_fired(global_position)
-    var pl := main.player
     var o := muzzle.global_position
-    var c := pl.global_position + Vector3(0, 1.1, 0)
+    var c: Vector3 = foe.global_position + Vector3(0, 1.1, 0)
     var dir := (c - o).normalized()
     var e := (0.025 + d * 0.0016) * float(role["spread"])
     dir += Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * 2.0 * e
@@ -279,7 +318,7 @@ func _fire(d: float) -> void:
     n += 1
     cd = (0.7 + randf() * 0.5) if n % int(role["burst"]) == 0 else float(role["rate"])
     if hit:
-        pl.hurt(6.0, global_position)
+        foe.hurt(6.0, global_position)
 
 
 func set_role(id: String) -> void:

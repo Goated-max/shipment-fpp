@@ -539,6 +539,8 @@ func net_kill_feed(a: int, v: int) -> void:
 func damage_bot(b, amount: float, head: bool) -> void:
     if not b.alive:
         return
+    if sd_on() and b.team == 0:
+        return
     b.hp -= amount
     if b.hp <= 0.0:
         b.die()

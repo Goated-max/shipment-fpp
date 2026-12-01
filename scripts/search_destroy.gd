@@ -1,10 +1,13 @@
 extends Node
-# Search and destroy (offline practice, Desert Foundry only).
-# You are the attacker and the bots are the defenders.
+# Search and destroy (offline practice, Desert Foundry only, 2v2).
+# Your side is you and one bot teammate. They start in the south base and attack.
+# The other side is two bots. They start in the north base and defend.
 # Round: 10 s freeze, then 120 s to plant. Plant by holding RLD inside a site for 3 s.
-# The bomb goes off 40 s after the plant, which wins the round for you.
-# Your death, or time running out before a plant, wins the round for the bots.
-# First to 4 round wins takes the match. Defusing comes in the next step.
+# The bomb goes off 40 s after the plant, which wins the round for your side.
+# If the other side is all dead, your side wins at once.
+# If you die: with no teammate left you lose at once. With a teammate left, the round ends at once
+# and your side wins with a chance equal to its share of the living fighters (teammates / all).
+# If time runs out before a plant, the other side wins. First to 4 round wins takes the match.
 
 const WIN_ROUNDS := 4
 const FREEZE_T := 10.0
@@ -12,6 +15,8 @@ const LIVE_T := 120.0
 const PLANT_T := 3.0
 const FUSE_T := 40.0
 const OVER_T := 4.0
+const MY_SPAWNS: Array[Vector2] = [Vector2(-22, 42), Vector2(-8, 43), Vector2(20, 42), Vector2(-6, 36)]
+const ENEMY_SPAWNS: Array[Vector2] = [Vector2(-22, -42), Vector2(-6, -44), Vector2(10, -44), Vector2(24, -42), Vector2(30, -34), Vector2(-30, -34)]
 
 enum { FREEZE, LIVE, PLANTED, OVER }
 
@@ -81,10 +86,34 @@ func start_round() -> void:
     bomb = null
     main.hud.hide_death()
     main.player.respawn()
-    for b in main.bots:
-        b.spawn(main.spawn_point(b))
+    _place_teams()
     _show_board()
     main.mui.popup("ROUND %d" % round_no)
+
+# Your side (you, then your teammate) starts in the south base. The other side starts in the north base.
+func _place_teams() -> void:
+    var ps := _pick_spawn(MY_SPAWNS)
+    main.player.position = Vector3(ps.x, main.ground_height(ps.x, ps.y) + 0.2, ps.y)
+    main.player.velocity = Vector3.ZERO
+    for i in main.bots.size():
+        var b: Bot = main.bots[i]
+        b.team = 0 if i == 0 else 1
+        b.spawn(_pick_spawn(MY_SPAWNS if b.team == 0 else ENEMY_SPAWNS))
+
+# The spawn farthest from everyone already standing.
+func _pick_spawn(list: Array[Vector2]) -> Vector2:
+    var best: Vector2 = list[0]
+    var bd := -1.0
+    var pp := main.player.global_position
+    for s in list:
+        var db := s.distance_to(Vector2(pp.x, pp.z))
+        for b in main.bots:
+            if b.alive:
+                db = minf(db, s.distance_to(Vector2(b.global_position.x, b.global_position.z)))
+        if db > bd:
+            bd = db
+            best = s
+    return best
 
 func tick(dt: float) -> void:
     match phase:
@@ -98,10 +127,10 @@ func tick(dt: float) -> void:
         LIVE:
             phase_t -= dt
             main.mui.set_timer(maxf(phase_t, 0.0), 0, WIN_ROUNDS)
-            if _bots_alive() == 0:
-                _end_round(true, "ALL BOTS DOWN")
+            if _alive_on(1) == 0:
+                _end_round(true, "OTHER SIDE DOWN")
             elif main.player.dead:
-                _end_round(false, "YOU WERE ELIMINATED")
+                _human_down()
             elif phase_t <= 0.0:
                 _end_round(false, "TIME UP, NO PLANT")
             else:
@@ -109,7 +138,11 @@ func tick(dt: float) -> void:
         PLANTED:
             fuse -= dt
             main.mui.set_timer(maxf(fuse, 0.0), 0, WIN_ROUNDS)
-            if fuse <= 0.0:
+            if _alive_on(1) == 0:
+                _end_round(true, "OTHER SIDE DOWN")
+            elif main.player.dead:
+                _human_down()
+            elif fuse <= 0.0:
                 _explode()
                 _end_round(true, "BOMB EXPLODED")
         OVER:
@@ -119,6 +152,20 @@ func tick(dt: float) -> void:
                     main.end_match("YOU WIN" if you_wins >= WIN_ROUNDS else "BOTS WIN")
                 else:
                     start_round()
+
+# You are dead. With no teammate left, the round is lost at once. With a teammate left, the round
+# ends at once and your side wins with a chance equal to its share of the living fighters.
+func _human_down() -> void:
+    var mates := _alive_on(0)
+    if mates == 0:
+        _end_round(false, "YOU WERE ELIMINATED")
+        return
+    var foes := _alive_on(1)
+    var chance := float(mates) / float(mates + foes)
+    if randf() < chance:
+        _end_round(true, "TEAMMATE WON IT")
+    else:
+        _end_round(false, "TEAMMATE WAS OVERRUN")
 
 func _plant_check(dt: float) -> void:
     var site := site_at(main.player.global_position)
@@ -155,15 +202,16 @@ func _end_round(you_won: bool, why: String) -> void:
     main.mui.popup("ROUND WON" if you_won else "ROUND LOST")
     _show_board()
 
-func _bots_alive() -> int:
+# Living bots on one side (0 = your side, 1 = the other side).
+func _alive_on(team_id: int) -> int:
     var n := 0
     for b in main.bots:
-        if b.alive:
+        if b.team == team_id and b.alive:
             n += 1
     return n
 
 func _show_board() -> void:
-    main.set_board("ROUND %d    YOU %d  -  %d BOTS" % [round_no, you_wins, bots_wins])
+    main.set_board("ROUND %d    YOU %d  -  %d THEM" % [round_no, you_wins, bots_wins])
 
 # Site markers and the bomb live under the map root, so a map change removes them.
 func _build_markers() -> void:
