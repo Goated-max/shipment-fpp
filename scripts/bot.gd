@@ -13,7 +13,7 @@ var role_name := "SOLDIER"
 var team := -1          # search and destroy: 0 = your side, 1 = the other side, -1 = no team
 
 var main: Main
-var hp := 96.0
+var hp := 140.0
 var alive := false
 var state := 0          # 0 patrol, 1 chase, 2 strafe + shoot
 var see := false
@@ -49,6 +49,10 @@ var cover_on := false
 var cover_pt := Vector2.ZERO
 var cover_t := 0.0
 const ACCEL := 14.0
+var steer_t := 0.0             # time until the wall check is redone
+var steer_dir := Vector2.ZERO  # the clear direction the bot is actually walking
+var prog_t := 0.0             # time since the bot last checked it was getting somewhere
+var prog_pos := Vector2.ZERO
 var legs: Array[Node3D] = []
 var arms: Array[Node3D] = []
 var muzzle: Marker3D
@@ -161,7 +165,7 @@ func spawn(s: Vector2) -> void:
     global_position = Vector3(s.x, y + 0.05, s.y)
     velocity = Vector3.ZERO
     hvel = Vector2.ZERO
-    hp = 96.0
+    hp = 140.0
     alive = true
     dead_t = 0.0
     visible = true
@@ -175,6 +179,10 @@ func spawn(s: Vector2) -> void:
     cd = 1.0
     slide_t = 0.0
     cover_on = false
+    steer_t = 0.0
+    steer_dir = Vector2.ZERO
+    prog_t = 0.0
+    prog_pos = s
     _pick_wp()
 
 func _pick_wp() -> void:
@@ -264,6 +272,19 @@ func _find_cover(from: Vector3) -> Vector2:
             return cand
     return here
 
+# Looks ahead with rays and picks the nearest clear direction to the wanted one.
+# If every direction is blocked, the bot turns around.
+func _steer(want: Vector2) -> Vector2:
+    var o := global_position + Vector3(0, 0.9, 0)
+    var offs := [0.0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8]
+    for a in offs:
+        var dv: Vector2 = want.rotated(a)
+        var to := o + Vector3(dv.x, 0.0, dv.y) * 1.8
+        var r: Dictionary = main.world_ray(o, to)
+        if r.is_empty():
+            return dv
+    return -want
+
 func _physics_process(dt: float) -> void:
     if not alive:
         dead_t += dt
@@ -310,8 +331,7 @@ func _physics_process(dt: float) -> void:
         if lost > 4.0:
             state = 0
     if was != 2 and state == 2:
-        # a human-like reaction, and a slide into the fight when running at it from range
-        react = 0.35 + randf() * 0.35
+        react = 0.22 + randf() * 0.25
         if d > 7.0 and hvel.length() > 2.5 and randf() < 0.6:
             slide_t = 0.55
         elif d > 6.0 and randf() < 0.15:
@@ -322,7 +342,7 @@ func _physics_process(dt: float) -> void:
         cover_t -= dt
         if cover_t <= 0.0:
             cover_on = false
-    elif hp < 45.0 and state == 2 and see:
+    elif hp < 60.0 and state == 2 and see:
         cover_on = true
         cover_pt = _find_cover(pp)
         cover_t = 4.0
@@ -347,7 +367,6 @@ func _physics_process(dt: float) -> void:
         if ed > (1.0 if job != "" else 1.5):
             mvd = e / ed
             sp = 3.2
-            face = mvd
         elif job == "":
             _pick_wp()
     elif state == 1:
@@ -383,7 +402,7 @@ func _physics_process(dt: float) -> void:
                 sp = float(role["speed"])
             face = mvd
 
-    # a plant or defuse cannot be stopped: once the bot reaches the spot it holds it, even under fire
+    # committed to a plant or defuse: hold the spot and keep shooting, even under fire
     if not job_busy and (job == "plant" or job == "defuse") and here.distance_to(job_site) < 1.2:
         job_busy = true
     if job_busy:
@@ -391,6 +410,17 @@ func _physics_process(dt: float) -> void:
         sp = 0.0
         if has_foe and see:
             can_shoot = true
+
+    # walls: steer around them. A wall straight ahead, with no way round, means turn around.
+    if mvd.length() > 0.01:
+        steer_t -= dt
+        if steer_t <= 0.0 or steer_dir.dot(mvd) < 0.7:
+            steer_t = 0.1
+            steer_dir = _steer(mvd)
+        mvd = steer_dir
+    var facing_foe := see and state >= 1 and not cover_on
+    if not facing_foe and mvd.length() > 0.01:
+        face = mvd
 
     # movement with momentum: the bot eases into its speed, and a slide gives a short burst
     var boost := 1.0
@@ -406,16 +436,18 @@ func _physics_process(dt: float) -> void:
     else:
         velocity.y -= 28.0 * dt
     move_and_slide()
+    if is_on_wall() and mvd.length() > 0.01:
+        steer_t = 0.0
 
     # the body drops and tips while sliding
     var sliding := slide_t > 0.0
     model.position.y = lerpf(model.position.y, -0.45 if sliding else 0.0, 1.0 - exp(-12.0 * dt))
     model.rotation.x = lerpf(model.rotation.x, -0.35 if sliding else 0.0, 1.0 - exp(-12.0 * dt))
 
-    # turn toward the aim point, at a speed that depends on the role
+    # turn toward the aim point, or the way it is walking
     if face.length() > 0.01:
         var want_yaw := atan2(-face.x, -face.y)
-        var turn := 12.0 if role_name == "RUSHER" else 8.0
+        var turn := 14.0 if role_name == "RUSHER" else 10.0
         yaw = lerp_angle(yaw, want_yaw, 1.0 - exp(-turn * dt))
     model.rotation.y = yaw
     var err := 0.0
@@ -435,18 +467,21 @@ func _physics_process(dt: float) -> void:
             job_busy = false
             main.sd_mode.bot_job_done(self)
 
-    # stuck detection (once a second)
-    sk += dt
-    if sk > 1.0:
-        if sp > 0.0 and Vector2(p.x - sx, p.z - sz).length() < 0.5:
-            sd = -sd
-            if state == 0 and job == "":
+    # stuck: no real progress for over a second means a new spot, and a turn around
+    prog_t += dt
+    if prog_t >= 1.2:
+        if sp > 0.0 and here.distance_to(prog_pos) < 0.4:
+            steer_t = 0.0
+            steer_dir = -steer_dir
+            hvel = Vector2.ZERO
+            if job != "" and not job_busy:
+                job_site += Vector2(randf() - 0.5, randf() - 0.5) * 3.0
+            elif state == 0 and job == "":
                 _pick_wp()
             elif not see:
                 state = 0
-        sk = 0.0
-        sx = p.x
-        sz = p.z
+        prog_pos = here
+        prog_t = 0.0
 
     # limb animation
     ph += sp * dt * 3.2
@@ -466,7 +501,9 @@ func _fire(d: float, foe) -> void:
     var c: Vector3 = foe.global_position + Vector3(0, 1.1, 0) + Vector3(fv.x, 0.0, fv.z) * 0.2
     var dir := (c - o).normalized()
     # spread grows with distance
-    var e := (0.018 + d * 0.0014) * float(role["spread"])
+    var e := (0.012 + d * 0.0011) * float(role["spread"])
+    if hvel.length() > 2.0:
+        e *= 1.6
     dir += Vector3(randf() - 0.5, randf() - 0.5, randf() - 0.5) * 2.0 * e
     dir = dir.normalized()
     var far := 120.0
@@ -484,7 +521,7 @@ func _fire(d: float, foe) -> void:
     n += 1
     cd = (0.7 + randf() * 0.5) if n % int(role["burst"]) == 0 else float(role["rate"])
     if hit:
-        foe.hurt(6.0, global_position)
+        foe.hurt(8.0, global_position)
 
 func set_role(id: String) -> void:
     role = ROLES[id]
