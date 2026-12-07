@@ -687,6 +687,8 @@ func choose_offline_map(id: String) -> void:
     if sd_mode != null:
         sd_mode.restart()
 
+const YardBuilderScript := preload("res://scripts/yard_builder.gd")
+
 func _load_map(id: String) -> void:
     if map_root != null:
         remove_child(map_root)
@@ -700,6 +702,12 @@ func _load_map(id: String) -> void:
         add_child(d)
         active_spawns.append_array(DesertFoundryBuilder.SPAWN_POINTS)
         active_patrol.append_array(DesertFoundryBuilder.PATROL_WAYPOINTS)
+    elif id == "yard":
+        var y = YardBuilderScript.new()
+        map_root = y
+        add_child(y)
+        active_spawns.append_array(y.spawn_list())
+        active_patrol.append_array(y.patrol_list())
     else:
         map_root = Node3D.new()
         add_child(map_root)
@@ -708,7 +716,7 @@ func _load_map(id: String) -> void:
         active_patrol.append_array(SPAWNS)
     _apply_lighting(id)
     if mui != null:
-        mui.popup(DesertFoundryBuilder.MAP_NAME if id == "desert" else "SHIPMENT")
+        mui.popup(YardBuilderScript.MAP_NAME if id == "yard" else (DesertFoundryBuilder.MAP_NAME if id == "desert" else "SHIPMENT"))
 
 # Warm sun-baked light for the desert; the original blue daylight for Shipment.
 func _apply_lighting(id: String) -> void:
@@ -742,12 +750,16 @@ func start_position() -> Vector3:
 func ground_height(x: float, z: float) -> float:
     if map_id == "desert":
         return DesertFoundryBuilder.ground(x, z)
+    if map_id == "yard":
+        return YardBuilderScript.ground(x, z)
     return 0.0
 
 func _callout_tick() -> void:
     if mui == null:
         return
-    if map_id == "desert" and player != null:
+    if map_id == "yard" and player != null:
+        mui.set_callout(YardBuilderScript.get_callout_name(player.global_position))
+    elif map_id == "desert" and player != null:
         mui.set_callout(DesertFoundryBuilder.get_callout_name(player.global_position))
     else:
         mui.set_callout("")

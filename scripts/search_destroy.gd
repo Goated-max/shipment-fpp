@@ -19,8 +19,8 @@ const DEFUSE_T := 5.0
 const DEFUSE_R := 2.5
 const FUSE_T := 40.0
 const OVER_T := 4.0
-const MY_SPAWNS: Array[Vector2] = [Vector2(-22, 42), Vector2(-8, 43), Vector2(20, 42), Vector2(-6, 36)]
-const ENEMY_SPAWNS: Array[Vector2] = [Vector2(-22, -42), Vector2(-6, -44), Vector2(10, -44), Vector2(24, -42), Vector2(30, -34), Vector2(-30, -34)]
+var MY_SPAWNS: Array[Vector2] = []
+var ENEMY_SPAWNS: Array[Vector2] = []
 
 enum { FREEZE, LIVE, PLANTED, OVER }
 
@@ -50,13 +50,27 @@ var SITES := {
     "B": Rect2(-3.0, 20.0, 6.0, 5.0),     # south cross, between the containers
 }
 
+# Sites and spawns come from the map: Desert Foundry keeps its own, the Yard reads its grid.
+func _apply_map() -> void:
+    if main.map_id == "yard":
+        var yb = main.map_root
+        SITES = yb.sites()
+        MY_SPAWNS = yb.my_spawns()
+        ENEMY_SPAWNS = yb.enemy_spawns()
+        return
+    SITES = {"A": Rect2(27.0, -17.5, 5.0, 4.5), "B": Rect2(-3.0, 20.0, 6.0, 5.0)}
+    var mine: Array[Vector2] = [Vector2(-22, 42), Vector2(-8, 43), Vector2(20, 42), Vector2(-6, 36)]
+    var theirs: Array[Vector2] = [Vector2(-22, -42), Vector2(-6, -44), Vector2(10, -44), Vector2(24, -42), Vector2(30, -34), Vector2(-30, -34)]
+    MY_SPAWNS = mine
+    ENEMY_SPAWNS = theirs
+
 func start(m: Main) -> void:
     main = m
     restart()
 
 # The rules run only on Desert Foundry, and only when search and destroy is chosen.
 func map_ok() -> bool:
-    return main.map_id == "desert" and main.game_mode == "sd"
+    return (main.map_id == "desert" or main.map_id == "yard") and main.game_mode == "sd"
 
 func active_now() -> bool:
     return active and map_ok()
@@ -94,6 +108,7 @@ func restart() -> void:
     you_wins = 0
     bots_wins = 0
     round_no = 0
+    _apply_map()
     _build_markers()
     _assign_teams()
     if not map_ok():

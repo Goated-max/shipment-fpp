@@ -497,7 +497,7 @@ func _toggle_mode() -> void:
 
 func _pick_map(id: String) -> void:
     map_sel = id
-    if id != "desert":
+    if id != "desert" and id != "yard":
         mode_sel = "ffa"
         if mode_lbl != null:
             mode_lbl.text = _mode_text()
@@ -535,6 +535,7 @@ func _build_mapsel() -> void:
     _button_in(vb, "SWITCH MODE", _toggle_mode)
     _button_in(vb, "SHIPMENT", _play_map.bind("shipment"))
     _button_in(vb, "DESERT FOUNDRY", _play_map.bind("desert"))
+    _button_in(vb, "YARD", _play_map.bind("yard"))
     _lbl(vb, "MULTIPLAYER", 22, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.8))
     _button_in(vb, "BLUETOOTH MODE", _open_bt)
     _button_in(vb, "BACK", _close_mapsel)
