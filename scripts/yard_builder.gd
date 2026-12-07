@@ -10,7 +10,7 @@ const MAP_NAME := "THE YARD"
 const CELL := 2.0
 const ROWS := 24
 const COLS := 32
-const WALL_H := 3.2
+const WALL_H := 4.5
 const UPPER_H := 3.0
 const SILL_H := 1.0
 const STONE := Color(0.55, 0.52, 0.48)
@@ -40,7 +40,7 @@ const LAYOUT := [
 	"###....B..........#SSSSSS...####",
 	"####......#.......#SSSSSS...####",
 	"######.....#.....#........######",
-	"#########..............#########",
+	"################################",
 ]
 const HEIGHTS := [
 	"00000000000000000000000000000000",
@@ -172,6 +172,8 @@ func _build() -> void:
     _build_walls()
     _build_upper_floors()
     _build_stairs()
+    _build_boundary()
+    _build_catch()
 
 func _mat(col: Color) -> StandardMaterial3D:
     var m := StandardMaterial3D.new()
@@ -331,3 +333,36 @@ func _ramp(g: Vector2i, u: Vector2i) -> void:
     body.add_child(mi)
     body.transform = Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -slope), Vector3(mid.x, (gh + UPPER_H) * 0.5 - 0.1, mid.y))
     add_child(body)
+
+# One solid box of rock, with or without a visible mesh.
+func _solid(pos: Vector3, size: Vector3, show_mesh: bool = true) -> void:
+    var body := StaticBody3D.new()
+    body.position = pos
+    var cs := CollisionShape3D.new()
+    var bs := BoxShape3D.new()
+    bs.size = size
+    cs.shape = bs
+    body.add_child(cs)
+    if show_mesh:
+        var mi := MeshInstance3D.new()
+        var bm := BoxMesh.new()
+        bm.size = size
+        mi.mesh = bm
+        mi.material_override = _mat(STONE)
+        body.add_child(mi)
+    add_child(body)
+
+# Rock all round the grid, 8 m high, so nothing can walk, jump or look out over the edge.
+func _build_boundary() -> void:
+    var half_x: float = float(COLS) * CELL * 0.5
+    var half_z: float = float(ROWS) * CELL * 0.5
+    var th: float = 4.0
+    var hh: float = 8.0
+    _solid(Vector3(0.0, hh * 0.5, -half_z - th * 0.5), Vector3(half_x * 2.0 + th * 2.0, hh, th))
+    _solid(Vector3(0.0, hh * 0.5, half_z + th * 0.5), Vector3(half_x * 2.0 + th * 2.0, hh, th))
+    _solid(Vector3(-half_x - th * 0.5, hh * 0.5, 0.0), Vector3(th, hh, half_z * 2.0))
+    _solid(Vector3(half_x + th * 0.5, hh * 0.5, 0.0), Vector3(th, hh, half_z * 2.0))
+
+# An invisible floor far below the map, so anything that does fall stops there.
+func _build_catch() -> void:
+    _solid(Vector3(0.0, -6.0, 0.0), Vector3(160.0, 1.0, 120.0), false)

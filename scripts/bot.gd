@@ -274,16 +274,32 @@ func _find_cover(from: Vector3) -> Vector2:
 
 # Looks ahead with rays and picks the nearest clear direction to the wanted one.
 # If every direction is blocked, the bot turns around.
-func _steer(want: Vector2) -> Vector2:
+# How far the bot can go in a direction before a wall, up to 4 m.
+func _clear_dist(dir: Vector2) -> float:
     var o := global_position + Vector3(0, 0.9, 0)
-    var offs := [0.0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8]
-    for a in offs:
+    var to := o + Vector3(dir.x, 0.0, dir.y) * 4.0
+    var r: Dictionary = main.world_ray(o, to)
+    if r.is_empty():
+        return 4.0
+    var rp: Vector3 = r["position"]
+    return o.distance_to(rp)
+
+# Picks the direction that goes furthest before a wall, preferring the way it wants to go.
+# Only when every direction is blocked does it turn around.
+func _steer(want: Vector2) -> Vector2:
+    var best: Vector2 = -want
+    var best_score: float = -1.0e9
+    for i in range(13):
+        var a: float = (float(i) - 6.0) * 0.26
         var dv: Vector2 = want.rotated(a)
-        var to := o + Vector3(dv.x, 0.0, dv.y) * 1.8
-        var r: Dictionary = main.world_ray(o, to)
-        if r.is_empty():
-            return dv
-    return -want
+        var clear: float = _clear_dist(dv)
+        var score: float = clear - absf(a) * 0.8
+        if score > best_score:
+            best_score = score
+            best = dv
+    if _clear_dist(best) < 0.6:
+        return -want
+    return best
 
 func _physics_process(dt: float) -> void:
     if not alive:
@@ -421,7 +437,7 @@ func _physics_process(dt: float) -> void:
     if mvd.length() > 0.01:
         steer_t -= dt
         if steer_t <= 0.0 or steer_dir.dot(mvd) < 0.7:
-            steer_t = 0.1
+            steer_t = 0.35
             steer_dir = _steer(mvd)
         mvd = steer_dir
     var facing_foe := see and state >= 1 and not cover_on
@@ -478,7 +494,7 @@ func _physics_process(dt: float) -> void:
     if prog_t >= 1.2:
         if sp > 0.0 and here.distance_to(prog_pos) < 0.4:
             steer_t = 0.0
-            steer_dir = -steer_dir
+            steer_dir = _steer(Vector2.from_angle(randf() * TAU))
             hvel = Vector2.ZERO
             if job != "" and not job_busy:
                 job_site += Vector2(randf() - 0.5, randf() - 0.5) * 3.0
