@@ -232,15 +232,15 @@ func _build_terrain() -> void:
             st.set_color(col)
             st.add_vertex(v00)
             st.set_color(col)
-            st.add_vertex(v01)
-            st.set_color(col)
             st.add_vertex(v11)
+            st.set_color(col)
+            st.add_vertex(v01)
             st.set_color(col)
             st.add_vertex(v00)
             st.set_color(col)
-            st.add_vertex(v11)
-            st.set_color(col)
             st.add_vertex(v10)
+            st.set_color(col)
+            st.add_vertex(v11)
     st.generate_normals()
     var mesh := st.commit()
     var mi := MeshInstance3D.new()
@@ -248,6 +248,7 @@ func _build_terrain() -> void:
     var m := StandardMaterial3D.new()
     m.vertex_color_use_as_albedo = true
     m.roughness = 1.0
+    m.cull_mode = BaseMaterial3D.CULL_DISABLED
     mi.material_override = m
     add_child(mi)
 
