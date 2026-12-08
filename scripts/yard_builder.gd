@@ -15,6 +15,11 @@ const UPPER_H := 3.0
 const SILL_H := 1.0
 const STONE := Color(0.55, 0.52, 0.48)
 const WOOD := Color(0.5, 0.36, 0.22)
+const TEX := 128
+
+var _sand: ImageTexture
+var _stone: ImageTexture
+var _wood: ImageTexture
 
 const LAYOUT := [
 	"################################",
@@ -168,6 +173,7 @@ func _ready() -> void:
     _build()
 
 func _build() -> void:
+    _make_textures()
     _build_terrain()
     _build_walls()
     _build_upper_floors()
@@ -196,7 +202,7 @@ func _block(c0: int, c1: int, r0: int, r1: int, base: float, height: float, col:
     var bm := BoxMesh.new()
     bm.size = size
     mi.mesh = bm
-    mi.material_override = _mat(col)
+    mi.material_override = _surface(col, size)
     body.add_child(mi)
     add_child(body)
 
@@ -232,22 +238,29 @@ func _build_terrain() -> void:
             var v11 := Vector3(x1, point_height(c + 1, r + 1), z1)
             var col: Color = Color(0.86, 0.76, 0.55).lerp(Color(0.6, 0.45, 0.3), clampf(cell_height(r, c) / 3.0, 0.0, 1.0))
             st.set_color(col)
+            st.set_uv(Vector2(v00.x, v00.z) * 0.25)
             st.add_vertex(v00)
             st.set_color(col)
+            st.set_uv(Vector2(v11.x, v11.z) * 0.25)
             st.add_vertex(v11)
             st.set_color(col)
+            st.set_uv(Vector2(v01.x, v01.z) * 0.25)
             st.add_vertex(v01)
             st.set_color(col)
+            st.set_uv(Vector2(v00.x, v00.z) * 0.25)
             st.add_vertex(v00)
             st.set_color(col)
+            st.set_uv(Vector2(v10.x, v10.z) * 0.25)
             st.add_vertex(v10)
             st.set_color(col)
+            st.set_uv(Vector2(v11.x, v11.z) * 0.25)
             st.add_vertex(v11)
     st.generate_normals()
     var mesh := st.commit()
     var mi := MeshInstance3D.new()
     mi.mesh = mesh
     var m := StandardMaterial3D.new()
+    m.albedo_texture = _sand
     m.vertex_color_use_as_albedo = true
     m.roughness = 1.0
     m.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -329,7 +342,7 @@ func _ramp(g: Vector2i, u: Vector2i) -> void:
     var bm := BoxMesh.new()
     bm.size = Vector3(CELL, 0.2, length)
     mi.mesh = bm
-    mi.material_override = _mat(WOOD)
+    mi.material_override = _surface(WOOD, Vector3(CELL, 0.2, length))
     body.add_child(mi)
     body.transform = Transform3D(Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, -slope), Vector3(mid.x, (gh + UPPER_H) * 0.5 - 0.1, mid.y))
     add_child(body)
@@ -348,7 +361,7 @@ func _solid(pos: Vector3, size: Vector3, show_mesh: bool = true) -> void:
         var bm := BoxMesh.new()
         bm.size = size
         mi.mesh = bm
-        mi.material_override = _mat(STONE)
+        mi.material_override = _surface(STONE, size)
         body.add_child(mi)
     add_child(body)
 
@@ -366,3 +379,62 @@ func _build_boundary() -> void:
 # An invisible floor far below the map, so anything that does fall stops there.
 func _build_catch() -> void:
     _solid(Vector3(0.0, -6.0, 0.0), Vector3(160.0, 1.0, 120.0), false)
+
+# ---------- textures, made in code (no image files needed) ----------
+
+# Noise that tiles seamlessly, sampled on a torus.
+func _seamless(n: FastNoiseLite, x: int, y: int) -> float:
+    var u: float = float(x) / float(TEX) * TAU
+    var v: float = float(y) / float(TEX) * TAU
+    return n.get_noise_4d(cos(u) * 2.0, sin(u) * 2.0, cos(v) * 2.0, sin(v) * 2.0) * 0.5 + 0.5
+
+func _make_textures() -> void:
+    var n := FastNoiseLite.new()
+    n.seed = 11
+    n.frequency = 1.0
+    _sand = _sand_tex(n)
+    _stone = _brick_tex(n)
+    _wood = _plank_tex(n)
+
+# Sand with soft grain. The colour is multiplied in, so the ground can be tinted by height.
+func _sand_tex(n: FastNoiseLite) -> ImageTexture:
+    var img := Image.create(TEX, TEX, false, Image.FORMAT_RGB8)
+    for y in range(TEX):
+        for x in range(TEX):
+            var k: float = 0.9 + 0.1 * _seamless(n, x, y)
+            img.set_pixel(x, y, Color(k, k * 0.98, k * 0.9))
+    return ImageTexture.create_from_image(img)
+
+# Brick walls: staggered rows with darker mortar lines.
+func _brick_tex(n: FastNoiseLite) -> ImageTexture:
+    var img := Image.create(TEX, TEX, false, Image.FORMAT_RGB8)
+    for y in range(TEX):
+        var off: int = 16 * ((y / 16) % 2)
+        for x in range(TEX):
+            var mortar: bool = (y % 16) < 2 or ((x + off) % 32) < 2
+            var k: float = 0.86 + 0.14 * _seamless(n, x, y)
+            if mortar:
+                k = 0.55
+            img.set_pixel(x, y, Color(k, k, k))
+    return ImageTexture.create_from_image(img)
+
+# Wooden planks: vertical boards with seams and grain.
+func _plank_tex(n: FastNoiseLite) -> ImageTexture:
+    var img := Image.create(TEX, TEX, false, Image.FORMAT_RGB8)
+    for y in range(TEX):
+        for x in range(TEX):
+            var k: float = 0.86 + 0.14 * _seamless(n, x, y)
+            if (x % 32) < 2:
+                k = 0.55
+            img.set_pixel(x, y, Color(k, k, k))
+    return ImageTexture.create_from_image(img)
+
+# A material for a box or ramp: the texture, tinted by the colour, tiled about every 3 m.
+func _surface(col: Color, size: Vector3) -> StandardMaterial3D:
+    var m := StandardMaterial3D.new()
+    m.albedo_color = col
+    var tex: Texture2D = _wood if col == WOOD else _stone
+    m.albedo_texture = tex
+    m.uv1_scale = Vector3(maxf(size.x, size.z) / 3.0, size.y / 3.0, 1.0)
+    m.roughness = 0.9
+    return m

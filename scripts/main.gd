@@ -464,6 +464,9 @@ var match_over := false
 func _match_tick(dt: float) -> void:
     if Net.active or get_tree().paused:
         return
+    if player != null and not player.dead and player.global_position.y < -4.0:
+        mui.feed("YOU FELL OUT OF THE MAP", Color(1, 0.35, 0.35))
+        player.hurt(999.0)
     if sd_on():
         sd_mode.tick(dt)
         return
