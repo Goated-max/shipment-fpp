@@ -52,7 +52,7 @@ var SITES := {
 
 # Sites and spawns come from the map: Desert Foundry keeps its own, the Yard reads its grid.
 func _apply_map() -> void:
-    if main.map_id == "yard" or main.map_id == "depot":
+    if main.map_id == "yard" or main.map_id == "depot" or main.map_id == "container":
         var yb = main.map_root
         SITES = yb.sites()
         MY_SPAWNS = yb.my_spawns()
@@ -70,7 +70,7 @@ func start(m: Main) -> void:
 
 # The rules run only on Desert Foundry, and only when search and destroy is chosen.
 func map_ok() -> bool:
-    return (main.map_id == "desert" or main.map_id == "yard" or main.map_id == "depot") and main.game_mode == "sd"
+    return (main.map_id == "desert" or main.map_id == "yard" or main.map_id == "depot" or main.map_id == "container") and main.game_mode == "sd"
 
 func active_now() -> bool:
     return active and map_ok()

@@ -692,6 +692,7 @@ func choose_offline_map(id: String) -> void:
 
 const YardBuilderScript := preload("res://scripts/yard_builder.gd")
 const DepotBuilderScript := preload("res://scripts/depot_builder.gd")
+const ContainerBuilderScript := preload("res://scripts/container_builder.gd")
 
 func _load_map(id: String) -> void:
     if map_root != null:
@@ -706,6 +707,12 @@ func _load_map(id: String) -> void:
         add_child(d)
         active_spawns.append_array(DesertFoundryBuilder.SPAWN_POINTS)
         active_patrol.append_array(DesertFoundryBuilder.PATROL_WAYPOINTS)
+    elif id == "container":
+        var k = ContainerBuilderScript.new()
+        map_root = k
+        add_child(k)
+        active_spawns.append_array(k.spawn_list())
+        active_patrol.append_array(k.patrol_list())
     elif id == "depot":
         var d = DepotBuilderScript.new()
         map_root = d
@@ -726,7 +733,7 @@ func _load_map(id: String) -> void:
         active_patrol.append_array(SPAWNS)
     _apply_lighting(id)
     if mui != null:
-        mui.popup(DepotBuilderScript.MAP_NAME if id == "depot" else (YardBuilderScript.MAP_NAME if id == "yard" else (DesertFoundryBuilder.MAP_NAME if id == "desert" else "SHIPMENT")))
+        mui.popup(ContainerBuilderScript.MAP_NAME if id == "container" else (DepotBuilderScript.MAP_NAME if id == "depot" else (YardBuilderScript.MAP_NAME if id == "yard" else (DesertFoundryBuilder.MAP_NAME if id == "desert" else "SHIPMENT"))))
 
 # Warm sun-baked light for the desert; the original blue daylight for Shipment.
 func _apply_lighting(id: String) -> void:
@@ -767,7 +774,9 @@ func ground_height(x: float, z: float) -> float:
 func _callout_tick() -> void:
     if mui == null:
         return
-    if map_id == "depot" and player != null:
+    if map_id == "container" and player != null:
+        mui.set_callout(ContainerBuilderScript.get_callout_name(player.global_position))
+    elif map_id == "depot" and player != null:
         mui.set_callout(DepotBuilderScript.get_callout_name(player.global_position))
     elif map_id == "yard" and player != null:
         mui.set_callout(YardBuilderScript.get_callout_name(player.global_position))
