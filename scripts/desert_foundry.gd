@@ -92,7 +92,8 @@ func _mat(c: Color, tex: Texture2D = null) -> StandardMaterial3D:
     m.albedo_color = c
     m.roughness = 0.95
     if tex != null:
-        m.albedo_texture = tex
+        if not Main.low_graphics:
+            m.albedo_texture = tex
     return m
 
 func _noise_tex(base: Color, spread: float) -> ImageTexture:

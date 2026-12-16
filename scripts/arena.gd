@@ -22,7 +22,8 @@ static func _floor_mat() -> StandardMaterial3D:
                 img.set_pixel(63 + w, i, Color(0.95, 0.76, 0.19))
     img.generate_mipmaps()
     var m := _mat(Color.WHITE)
-    m.albedo_texture = ImageTexture.create_from_image(img)
+    if not Main.low_graphics:
+        m.albedo_texture = ImageTexture.create_from_image(img)
     m.uv1_scale = Vector3(8, 8, 1)
     return m
 

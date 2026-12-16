@@ -4,10 +4,10 @@ extends CanvasLayer
 signal respawn_requested
 signal map_picked(id: String)
 
-const IDS := ["plant", "jump", "slide", "fire", "fire2", "ads", "reload", "gren", "swap", "radar", "ammo", "hpw", "kills", "stance"]
-const BTN_IDS := ["plant", "jump", "slide", "fire", "fire2", "ads", "reload", "gren", "swap"]
-const NAMES := {"jump": "JUMP", "slide": "SLIDE", "fire": "AIM+FIRE", "fire2": "BULLET", "ads": "ADS", "reload": "RELOAD", "radar": "RADAR", "ammo": "AMMO", "hpw": "HEALTH", "kills": "KILLS", "stance": "STANCE", "gren": "GRENADE", "swap": "SWAP", "plant": "PLANT"}
-const GLYPH := {"jump": "JUMP", "slide": "SLIDE", "fire": "AIM+FIRE", "fire2": "BULLET", "ads": "ADS", "reload": "RLD", "gren": "GREN", "swap": "SWAP", "plant": "PLANT"}
+const IDS := ["jump", "slide", "fire", "fire2", "ads", "reload", "gren", "swap", "radar", "ammo", "hpw", "kills", "stance"]
+const BTN_IDS := ["jump", "slide", "fire", "fire2", "ads", "reload", "gren", "swap"]
+const NAMES := {"jump": "JUMP", "slide": "SLIDE", "fire": "AIM+FIRE", "fire2": "BULLET", "ads": "ADS", "reload": "RELOAD", "radar": "RADAR", "ammo": "AMMO", "hpw": "HEALTH", "kills": "KILLS", "stance": "STANCE", "gren": "GRENADE", "swap": "SWAP"}
+const GLYPH := {"jump": "JUMP", "slide": "SLIDE", "fire": "AIM+FIRE", "fire2": "BULLET", "ads": "ADS", "reload": "RLD", "gren": "GREN", "swap": "SWAP"}
 # id: [width, height, x-anchor (l/r/c), x-offset, y-anchor (t/b/c), y-offset]
 const DEF := {
     "radar": [150, 150, "l", 20, "t", 20],
@@ -23,7 +23,6 @@ const DEF := {
     "stance": [140, 30, "c", 0, "b", 16],
     "gren": [84, 84, "l", 36, "b", 150],
     "swap": [76, 76, "l", 140, "b", 150],
-    "plant": [120, 120, "c", 0, "b", 230],
 }
 const LAYOUT_PATH := "user://hud_layout.cfg"
 const R := 70.0
@@ -199,8 +198,6 @@ var lock := false
 var firing := false
 var aim_fire := false
 var ads_held := false   # ADS button is physically held (used by the sniper)
-var plant_held := false
-var reload_held := false   # RLD button is physically held (used to plant and defuse)
 var sprint_key := false
 var sens := 1.0
 var hp := 100.0
@@ -237,7 +234,6 @@ var vig: TextureRect
 var lock_lbl: Label
 var ammo_lbl: Label
 var kills_lbl: Label
-var bomb_lbl: Label
 var hpn_lbl: Label
 var hp_fill: ColorRect
 var stance_lbl: Label
@@ -365,7 +361,6 @@ func _build_elements() -> void:
         b.kind = id
         _reg(id, b)
         btns[id] = b
-    (btns["plant"] as TouchBtn).visible = false
     radar = Radar.new()
     radar.hud = self
     _reg("radar", radar)
@@ -485,22 +480,9 @@ func _button_in(box: Control, text: String, cb: Callable) -> void:
 
 var map_sel := "shipment"
 var mapsel: ColorRect
-var mode_sel := "sd"   # "sd" = search and destroy, "ffa" = free for all
-var mode_lbl: Label
-
-func _mode_text() -> String:
-    return "SEARCH AND DESTROY" if mode_sel == "sd" else "FREE FOR ALL"
-
-func _toggle_mode() -> void:
-    mode_sel = "ffa" if mode_sel == "sd" else "sd"
-    mode_lbl.text = _mode_text()
 
 func _pick_map(id: String) -> void:
     map_sel = id
-    if id != "desert" and id != "yard" and id != "depot" and id != "container":
-        mode_sel = "ffa"
-        if mode_lbl != null:
-            mode_lbl.text = _mode_text()
     map_picked.emit(id)
 
 func _play_map(id: String) -> void:
@@ -530,14 +512,8 @@ func _build_mapsel() -> void:
     vb.add_theme_constant_override("separation", 14)
     sc.add_child(vb)
     _lbl(vb, "CHOOSE MAP", 40, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 0.7, 0))
-    _lbl(vb, "MODE", 22, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.8))
-    mode_lbl = _lbl(vb, _mode_text(), 26, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 0.7, 0))
-    _button_in(vb, "SWITCH MODE", _toggle_mode)
     _button_in(vb, "SHIPMENT", _play_map.bind("shipment"))
     _button_in(vb, "DESERT FOUNDRY", _play_map.bind("desert"))
-    _button_in(vb, "YARD", _play_map.bind("yard"))
-    _button_in(vb, "FREIGHT DEPOT", _play_map.bind("depot"))
-    _button_in(vb, "CONTAINER YARD", _play_map.bind("container"))
     _lbl(vb, "MULTIPLAYER", 22, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 1, 1, 0.8))
     _button_in(vb, "BLUETOOTH MODE", _open_bt)
     _button_in(vb, "BACK", _close_mapsel)
@@ -868,6 +844,7 @@ func _build_menu_death() -> void:
     mc.add_child(ss)
     _button_in(mc, "DEPLOY", _open_mapsel)
     _button_in(mc, "LOADOUT", _open_loadout)
+    _button_in(mc, "GRAPHICS: %s" % ("LOW" if Main.low_graphics else "HIGH"), _toggle_graphics)
     _button_in(mc, "CUSTOMIZE HUD LAYOUT", _start_edit.bind(true))
     _build_loadout()
     _build_mapsel()
@@ -1118,6 +1095,12 @@ func set_reload(on: bool, f := 0.0) -> void:
     if on:
         reload_bar.value = f
 
+# Switches between high and low graphics (low = no textures), saves it and rebuilds the scene.
+func _toggle_graphics() -> void:
+    Main.low_graphics = not Main.low_graphics
+    Main.save_settings()
+    get_tree().reload_current_scene.call_deferred()
+
 func _deploy() -> void:
     menu.hide()
     edit_btn.show()
@@ -1150,22 +1133,6 @@ func set_weapon(n: String) -> void:
 func _refresh_ammo() -> void:
     ammo_lbl.text = "%s   %d / %d   G%d" % [_wn, _am, _ar, _gn]
 
-# Shown only when planting or defusing is possible right now.
-func set_plant_btn(on: bool, text: String) -> void:
-    var b := btns["plant"] as TouchBtn
-    b.visible = on
-    if b.label != text:
-        b.label = text
-        b.queue_redraw()
-
-func set_bomb(on: bool) -> void:
-    if bomb_lbl == null:
-        bomb_lbl = _lbl(root, "BOMB", 26, HORIZONTAL_ALIGNMENT_CENTER, Color(1, 0.25, 0.2))
-        bomb_lbl.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
-        bomb_lbl.offset_top = 214.0
-        bomb_lbl.offset_bottom = 248.0
-    bomb_lbl.visible = on
-
 func set_kills(k: int) -> void:
     kills_lbl.text = "KILLS %d" % k
 
@@ -1183,9 +1150,6 @@ func pick(text: String) -> void:
 func flash(v: float) -> void:
     flash_v = v
 
-func hide_death() -> void:
-    death.hide()
-
 func show_death(k: int) -> void:
     dk_lbl.text = "KILLS %d" % k
     death.show()
@@ -1200,8 +1164,6 @@ func _clear_input() -> void:
     fire_state["fire"] = false
     fire_state["fire2"] = false
     ads_held = false
-    reload_held = false
-    plant_held = false
     for id in BTN_IDS:
         (btns[id] as TouchBtn).set_down(false)
     for k in ev:
@@ -1259,12 +1221,6 @@ func _press(id: String, on: bool) -> void:
             lock = false
     elif id == "ads":
         ads_held = on
-        if on:
-            ev[id] = true
-    elif id == "plant":
-        plant_held = on
-    elif id == "reload":
-        reload_held = on
         if on:
             ev[id] = true
     elif on:

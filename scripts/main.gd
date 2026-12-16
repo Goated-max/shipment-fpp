@@ -21,6 +21,7 @@ var sfx_i := 0
 var drop_res := {}
 
 func _ready() -> void:
+    Main.load_settings()
     Net.main = self
     _env()
     _load_map(pick_map_id())
@@ -51,9 +52,6 @@ func _ready() -> void:
         bots.append(b)
         b.set_role(["rusher", "strafer", "soldier"][i])
         b.spawn(spawn_point(b))
-    sd_mode = SearchDestroyScript.new()
-    add_child(sd_mode)
-    sd_mode.start(self)
 
 func _env() -> void:
     var env := Environment.new()
@@ -90,10 +88,6 @@ func start_mp() -> void:
     hud.start_match()
 
 func _on_respawn() -> void:
-    if sd_on() and sd_mode.blocks_respawn():
-        hud.show_death(kills)
-        mui.popup("WAIT FOR THE NEXT ROUND")
-        return
     player.respawn()
     Net.request_respawn(player.global_position)
 
@@ -396,7 +390,8 @@ func _make_impacts() -> void:
             elif d < 0.8:
                 img.set_pixel(x, y, Color(0.1, 0.1, 0.1, 0.75))
     _hole_mat = StandardMaterial3D.new()
-    _hole_mat.albedo_texture = ImageTexture.create_from_image(img)
+    if not Main.low_graphics:
+        _hole_mat.albedo_texture = ImageTexture.create_from_image(img)
     _hole_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
     _hole_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
     _hole_mesh = QuadMesh.new()
@@ -450,6 +445,7 @@ func _spark(p: Vector3, n: Vector3) -> void:
 
 
 # ---------- match: timer, kill goal, score, deaths, summary (offline practice) ----------
+static var low_graphics := false   # low graphics mode: no textures
 const FIG_SCALE := 1.12   # size of bot and player figures (1.0 = original); hit areas scale with it
 const MATCH_TIME := 180.0
 const KILL_GOAL := 20
@@ -463,12 +459,6 @@ var match_over := false
 
 func _match_tick(dt: float) -> void:
     if Net.active or get_tree().paused:
-        return
-    if player != null and not player.dead and player.global_position.y < -4.0:
-        mui.feed("YOU FELL OUT OF THE MAP", Color(1, 0.35, 0.35))
-        player.hurt(999.0)
-    if sd_on():
-        sd_mode.tick(dt)
         return
     if not match_started:
         match_started = true
@@ -513,18 +503,7 @@ func reset_match() -> void:
     player.respawn()
     match_t = MATCH_TIME
     match_over = false
-    if sd_mode != null:
-        sd_mode.restart()
     get_tree().paused = false
-
-func sd_on() -> bool:
-    return sd_mode != null and sd_mode.active_now()
-
-func sd_locked() -> bool:
-    return sd_on() and sd_mode.locked_now()
-
-func sd_blocks_reload() -> bool:
-    return sd_on() and sd_mode.wants_hold()
 
 func on_player_death() -> void:
     deaths += 1
@@ -545,8 +524,6 @@ func net_kill_feed(a: int, v: int) -> void:
 func damage_bot(b, amount: float, head: bool) -> void:
     if not b.alive:
         return
-    if sd_on() and b.team == 0:
-        return
     b.hp -= amount
     if b.hp <= 0.0:
         b.die()
@@ -560,7 +537,7 @@ func damage_bot(b, amount: float, head: bool) -> void:
         var nm := "%s %d" % [b.role_name, bots.find(b) + 1]
         mui.feed("YOU  >  %s%s" % [nm, "   HEADSHOT" if head else ""], Color(1, 0.8, 0.3))
         mui.popup("HEADSHOT +150" if head else "ELIMINATED +100")
-        if kills >= KILL_GOAL and not sd_on():
+        if kills >= KILL_GOAL:
             end_match("GOAL REACHED")
     else:
         hud.hitmark(head)
@@ -663,9 +640,6 @@ var world_env: WorldEnvironment
 var main_sun: DirectionalLight3D
 
 var offline_map := "shipment"   # chosen with the map buttons in the menu
-var sd_mode
-const SearchDestroyScript := preload("res://scripts/search_destroy.gd")
-var game_mode := "sd"   # "sd" or "ffa", chosen in the map menu
 
 func pick_map_id() -> String:
     return offline_map
@@ -673,26 +647,22 @@ func pick_map_id() -> String:
 # Called by the menu when a map button is tapped (single player only).
 func choose_offline_map(id: String) -> void:
     offline_map = id
-    var new_mode: String = hud.mode_sel
-    var mode_changed: bool = new_mode != game_mode
-    game_mode = new_mode
-    if Net.active:
-        return
-    if mode_changed:
-        reset_match()
-        return
-    if map_id == id:
+    if Net.active or map_id == id:
         return
     _load_map(id)
     for b in bots:
         b.spawn(spawn_point(b))
     player.respawn()
-    if sd_mode != null:
-        sd_mode.restart()
 
-const YardBuilderScript := preload("res://scripts/yard_builder.gd")
-const DepotBuilderScript := preload("res://scripts/depot_builder.gd")
-const ContainerBuilderScript := preload("res://scripts/container_builder.gd")
+static func load_settings() -> void:
+    var cf := ConfigFile.new()
+    if cf.load("user://settings.cfg") == OK:
+        low_graphics = bool(cf.get_value("graphics", "low", false))
+
+static func save_settings() -> void:
+    var cf := ConfigFile.new()
+    cf.set_value("graphics", "low", low_graphics)
+    cf.save("user://settings.cfg")
 
 func _load_map(id: String) -> void:
     if map_root != null:
@@ -707,24 +677,6 @@ func _load_map(id: String) -> void:
         add_child(d)
         active_spawns.append_array(DesertFoundryBuilder.SPAWN_POINTS)
         active_patrol.append_array(DesertFoundryBuilder.PATROL_WAYPOINTS)
-    elif id == "container":
-        var k = ContainerBuilderScript.new()
-        map_root = k
-        add_child(k)
-        active_spawns.append_array(k.spawn_list())
-        active_patrol.append_array(k.patrol_list())
-    elif id == "depot":
-        var d = DepotBuilderScript.new()
-        map_root = d
-        add_child(d)
-        active_spawns.append_array(d.spawn_list())
-        active_patrol.append_array(d.patrol_list())
-    elif id == "yard":
-        var y = YardBuilderScript.new()
-        map_root = y
-        add_child(y)
-        active_spawns.append_array(y.spawn_list())
-        active_patrol.append_array(y.patrol_list())
     else:
         map_root = Node3D.new()
         add_child(map_root)
@@ -733,7 +685,7 @@ func _load_map(id: String) -> void:
         active_patrol.append_array(SPAWNS)
     _apply_lighting(id)
     if mui != null:
-        mui.popup(ContainerBuilderScript.MAP_NAME if id == "container" else (DepotBuilderScript.MAP_NAME if id == "depot" else (YardBuilderScript.MAP_NAME if id == "yard" else (DesertFoundryBuilder.MAP_NAME if id == "desert" else "SHIPMENT"))))
+        mui.popup(DesertFoundryBuilder.MAP_NAME if id == "desert" else "SHIPMENT")
 
 # Warm sun-baked light for the desert; the original blue daylight for Shipment.
 func _apply_lighting(id: String) -> void:
@@ -767,20 +719,12 @@ func start_position() -> Vector3:
 func ground_height(x: float, z: float) -> float:
     if map_id == "desert":
         return DesertFoundryBuilder.ground(x, z)
-    if map_id == "yard":
-        return YardBuilderScript.ground(x, z)
     return 0.0
 
 func _callout_tick() -> void:
     if mui == null:
         return
-    if map_id == "container" and player != null:
-        mui.set_callout(ContainerBuilderScript.get_callout_name(player.global_position))
-    elif map_id == "depot" and player != null:
-        mui.set_callout(DepotBuilderScript.get_callout_name(player.global_position))
-    elif map_id == "yard" and player != null:
-        mui.set_callout(YardBuilderScript.get_callout_name(player.global_position))
-    elif map_id == "desert" and player != null:
+    if map_id == "desert" and player != null:
         mui.set_callout(DesertFoundryBuilder.get_callout_name(player.global_position))
     else:
         mui.set_callout("")
