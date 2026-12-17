@@ -9,6 +9,8 @@ var target := Vector3.ZERO
 var tyaw := 0.0
 var tpitch := 0.0
 var head: Node3D
+const DELAY := 0.1          # figures are drawn this far behind the newest update, so motion stays smooth
+var samples: Array = []     # recent updates: {t, p, y, pt, sl}, oldest first
 
 func setup(col: Color) -> void:
     scale = Vector3.ONE * Main.FIG_SCALE
@@ -33,24 +35,50 @@ func setup(col: Color) -> void:
 func snap(p: Vector3) -> void:
     global_position = p
     target = p
+    samples = [{"t": _clock(), "p": p, "y": tyaw, "pt": tpitch, "sl": false}]
 
 func set_target(p: Vector3, y: float, pt: float, a: bool, dead: bool, nm: String, k: int, sl := false) -> void:
     target = p
-    tyaw = y
-    tpitch = pt
     alive = not dead
     visible = alive
-    sliding = sl
+    var now := _clock()
+    samples.append({"t": now, "p": p, "y": y, "pt": pt, "sl": sl})
+    while samples.size() > 2 and now - float(samples[0]["t"]) > 1.0:
+        samples.pop_front()
 
-func _process(dt: float) -> void:
-    var k := 1.0 - exp(-14.0 * dt)
-    if global_position.distance_to(target) > 6.0:
-        global_position = target
+func _clock() -> float:
+    return Time.get_ticks_msec() / 1000.0
+
+# Draws the figure at the moment DELAY seconds ago, blending between the two updates around that moment.
+func _process(_dt: float) -> void:
+    if samples.is_empty():
+        return
+    var rt := _clock() - DELAY
+    var first: Dictionary = samples[0]
+    var last: Dictionary = samples[samples.size() - 1]
+    var a: Dictionary = last
+    var b: Dictionary = last
+    if rt <= float(first["t"]):
+        a = first
+        b = first
     else:
-        global_position = global_position.lerp(target, k)
-    rotation.y = lerp_angle(rotation.y, tyaw, k)
-    rotation.x = lerpf(rotation.x, -1.1 if sliding else 0.0, k)
-    head.rotation.x = lerpf(head.rotation.x, tpitch, k)
+        for i in range(samples.size() - 1):
+            var s0: Dictionary = samples[i]
+            var s1: Dictionary = samples[i + 1]
+            if rt >= float(s0["t"]) and rt <= float(s1["t"]):
+                a = s0
+                b = s1
+                break
+    var span := float(b["t"]) - float(a["t"])
+    var f := 0.0 if span <= 0.0001 else clampf((rt - float(a["t"])) / span, 0.0, 1.0)
+    var pa: Vector3 = a["p"]
+    var pb: Vector3 = b["p"]
+    # a big jump (respawn) is not blended, it just appears at the new spot
+    global_position = pa.lerp(pb, f) if pa.distance_to(pb) < 6.0 else pb
+    rotation.y = lerp_angle(float(a["y"]), float(b["y"]), f)
+    head.rotation.x = lerpf(float(a["pt"]), float(b["pt"]), f)
+    sliding = bool(b["sl"])
+    rotation.x = lerpf(rotation.x, -1.1 if sliding else 0.0, 0.2)
 
 func _mat(c: Color) -> StandardMaterial3D:
     var m := StandardMaterial3D.new()
