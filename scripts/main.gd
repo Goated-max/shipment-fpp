@@ -654,6 +654,20 @@ func choose_offline_map(id: String) -> void:
         b.spawn(spawn_point(b))
     player.respawn()
 
+# Materials are shared: parts with the same color use one material instead of one each (fewer draw costs).
+static var mat_cache := {}
+
+static func shared_mat(c: Color, unshaded := false, fog_off := true) -> StandardMaterial3D:
+    var key := "%s|%s|%s" % [c, unshaded, fog_off]
+    if not mat_cache.has(key):
+        var m := StandardMaterial3D.new()
+        m.albedo_color = c
+        m.disable_fog = fog_off
+        if unshaded:
+            m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+        mat_cache[key] = m
+    return mat_cache[key]
+
 static func load_settings() -> void:
     var cf := ConfigFile.new()
     if cf.load("user://settings.cfg") == OK:

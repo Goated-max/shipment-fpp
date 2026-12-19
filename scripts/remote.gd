@@ -81,9 +81,7 @@ func _process(_dt: float) -> void:
     rotation.x = lerpf(rotation.x, -1.1 if sliding else 0.0, 0.2)
 
 func _mat(c: Color) -> StandardMaterial3D:
-    var m := StandardMaterial3D.new()
-    m.albedo_color = c
-    return m
+    return Main.shared_mat(c, false, false)
 
 func _box(par: Node3D, sz: Vector3, pos: Vector3, m: Material) -> void:
     var mi := MeshInstance3D.new()

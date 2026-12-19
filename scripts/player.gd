@@ -22,8 +22,8 @@ const WEAPONS := {
     "assault": {"name": "VANGUARD", "cat": "Assault", "mag": 30, "max": 120, "rate": 0.085, "auto": true, "spread": 0.012, "dmg": 1.0, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.1, -0.21), "move": 0.9, "ads_speed": 9.0, "reload": 2.2},
     "smg": {"name": "VIPER", "cat": "SMG", "mag": 30, "max": 120, "rate": 0.07, "auto": true, "spread": 0.012, "dmg": 0.83, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.1, -0.21), "move": 1.05, "ads_speed": 13.0, "fo_start": 15.0, "fo_end": 45.0, "reload": 1.6},
     "lmg": {"name": "WARDEN", "cat": "LMG", "mag": 100, "max": 200, "rate": 0.09, "auto": true, "spread": 0.016, "dmg": 1.1, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.1, -0.21), "move": 0.8, "ads_speed": 6.5, "recoil": 1.3, "reload": 3.0, "fo_start": 25.0, "fo_end": 70.0},
-    "sniper": {"name": "LONGSHOT", "cat": "Sniper", "mag": 5, "max": 5, "rate": 0.5, "auto": false, "spread": 0.004, "dmg": 1.0, "zdmg": {"upper": 1000.0, "head": 1000.0, "lower": 1000.0}, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.12, 0.0), "move": 0.85, "ads_move": 0.4, "ads_speed": 4.5, "recoil": 0.5, "reload": 3.0},
-    "shotgun": {"name": "BREACHER", "cat": "Shotgun", "mag": 6, "max": 24, "rate": 0.25, "auto": false, "spread": 0.0, "pellets": 12, "pspread": 0.06, "range": 25.0, "dmg": 1.0, "zdmg": {"upper": 9.0, "head": 12.0, "lower": 5.0}, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.1, -0.21), "move": 1.0, "recoil": 1.4, "reload": 3.0, "fo_start": 6.0, "fo_end": 16.0},
+    "sniper": {"name": "LONGSHOT", "cat": "Sniper", "mag": 5, "max": 5, "rate": 0.5, "auto": false, "spread": 0.004, "dmg": 1.0, "zdmg": {"upper": 100.0, "head": 100.0, "lower": 100.0}, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.12, 0.0), "move": 0.85, "ads_move": 0.4, "ads_speed": 4.5, "recoil": 0.5, "reload": 2.5},
+    "shotgun": {"name": "BREACHER", "cat": "Shotgun", "mag": 6, "max": 24, "rate": 0.8, "auto": false, "spread": 0.0, "pellets": 12, "pspread": 0.06, "range": 25.0, "dmg": 1.0, "zdmg": {"upper": 9.0, "head": 12.0, "lower": 5.0}, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.1, -0.21), "move": 1.0, "recoil": 1.4, "reload": 3.0, "fo_start": 6.0, "fo_end": 16.0},
     "marksman": {"name": "HAWK", "cat": "Marksman", "mag": 10, "max": 60, "rate": 0.14, "auto": false, "spread": 0.008, "dmg": 1.0, "zdmg": {"upper": 48.0, "head": 96.0, "lower": 30.0}, "hip": Vector3(0.2, -0.16, -0.5), "ads": Vector3(0.0, -0.11, -0.088), "move": 0.95, "recoil": 1.0, "reload": 2.2, "fo_start": 30.0, "fo_end": 80.0},
     "pistol": {"name": "PISTOL", "mag": 12, "max": 60, "rate": 0.2, "auto": false, "spread": 0.008, "dmg": 1.2, "hip": Vector3(0.17, -0.14, -0.38), "ads": Vector3(0.0, -0.09, -0.2)},
 }
@@ -108,12 +108,7 @@ func _ready() -> void:
 
 # ---------- procedural first-person viewmodel ----------
 func _mat(c: Color, unshaded := false) -> StandardMaterial3D:
-    var m := StandardMaterial3D.new()
-    m.albedo_color = c
-    m.disable_fog = true
-    if unshaded:
-        m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-    return m
+    return Main.shared_mat(c, unshaded)
 
 func _box(par: Node3D, sz: Vector3, pos: Vector3, m: Material) -> MeshInstance3D:
     var mi := MeshInstance3D.new()
@@ -183,7 +178,7 @@ func _physics_process(dt: float) -> void:
     var firing: bool = hud.firing
     if firing:
         hud.lock = false   # holding fire never keeps sprint lock
-    var mv: Vector2 = Vector2.ZERO if main.sd_locked() else hud.mv
+    var mv: Vector2 = hud.mv
     var mvmag := minf(1.0, mv.length())
     var wish := basis * Vector3(mv.x, 0.0, -mv.y)
     if wish.length() > 0.001:
@@ -301,10 +296,6 @@ func _start_reload() -> void:
     mag_dropped = false
     throw_land = _land_point()
     reload_t = 0.0
-    shell_total = mini(int(WEAPONS[cur]["mag"]) - mag, reserve)
-    shells_added = 0
-    reload_fire_req = false
-    shot_queued = false
     ads = false
 
 func _weapon(dt: float, sliding: bool) -> void:
@@ -324,7 +315,7 @@ func _weapon(dt: float, sliding: bool) -> void:
         ads = not ads
         if ads:
             hud.lock = false
-    if hud.take("reload") and not main.sd_blocks_reload():
+    if hud.take("reload"):
         _start_reload()
     if hud.take("swap"):
         _swap_to("pistol" if cur != "pistol" else primary_pick)
@@ -398,9 +389,7 @@ func _weapon(dt: float, sliding: bool) -> void:
         rz += 0.12 * (1.0 - a)
     var rrot := Vector3.ZERO
     var rtime := float(WEAPONS[cur].get("reload", 2.0))
-    if reloading and cur == "shotgun":
-        rrot = _shotgun_reload_step(dt)
-    elif reloading:
+    if reloading:
         reload_t += dt
         rrot = _reload_pose(clampf(reload_t / rtime, 0.0, 1.0))
         hud.set_reload(true, clampf(reload_t / rtime, 0.0, 1.0))
@@ -423,14 +412,9 @@ func _weapon(dt: float, sliding: bool) -> void:
         (rparts["bolt"] as Node3D).position = (rrest["bolt"][0] as Vector3) + Vector3(0, 0, 0.1 * sin(PI * (1.0 - bolt_t / 0.5)))
     if pump_t > 0.0 and not reloading and rparts.has("pump"):
         pump_t -= dt
-        (rparts["pump"] as Node3D).position = (rrest["pump"][0] as Vector3) + Vector3(0, 0, 0.08 * sin(PI * (1.0 - maxf(pump_t, 0.0) / float(WEAPONS[cur]["rate"]))))
+        (rparts["pump"] as Node3D).position = (rrest["pump"][0] as Vector3) + Vector3(0, 0, 0.08 * sin(PI * (1.0 - maxf(pump_t, 0.0) / 0.5)))
     var fire_now: bool = firing and not sniper and (bool(WEAPONS[cur]["auto"]) or not was_firing)
     was_firing = firing
-    if cur == "shotgun" and fire_now and cd > 0.0 and not reloading:
-        shot_queued = true
-    if cur == "shotgun" and shot_queued and cd <= 0.0 and not reloading:
-        shot_queued = false
-        fire_now = true
     if fire_now and not reloading and cd <= 0.0 and swap_t <= 0.0:
         if mag > 0:
             _shoot()
@@ -484,7 +468,7 @@ func _shoot() -> void:
     flash_mesh.visible = true
     flash_t = 0.045
     if rparts.has("pump"):
-        pump_t = float(WEAPONS[cur]["rate"])
+        pump_t = 0.5
     var aa := 1.0 - 0.55 * ads_t
     kick = minf(1.0, kick + 0.7 * aa)
     recoil_p = minf(0.35, recoil_p + (0.0065 + minf(float(shots), 24.0) * 0.0002) * aa * float(WEAPONS[cur].get("recoil", 1.0)))
@@ -652,14 +636,12 @@ func _build_arms(sleeve: Material) -> void:
     var ra := _limb_new(sleeve, 0.05)
     _limb_set(ra, ARM_BACK_R, RIGHT_WRIST)
 
-# Keeps both arms attached to their hands every frame, so they follow the hands through reloads.
+# Keeps the left arm attached to the hand every frame, so it follows the hand through the reload.
 func _update_arms() -> void:
-    if arm_nodes.has("larm") and rparts.has("lglove"):
-        var w: Vector3 = (rparts["lglove"] as Node3D).position
-        _limb_set(arm_nodes["larm"], ARM_BACK_L, w)
-    if arm_nodes.has("rarm") and rparts.has("rglove"):
-        var rw: Vector3 = (rparts["rglove"] as Node3D).position
-        _limb_set(arm_nodes["rarm"], ARM_BACK_R, rw)
+    if arm_nodes.is_empty() or not rparts.has("lglove"):
+        return
+    var w: Vector3 = (rparts["lglove"] as Node3D).position
+    _limb_set(arm_nodes["larm"], ARM_BACK_L, w)
 
 func _hands(fore_z: float, one_piece := false) -> void:
     var glove := _mat(Color(0.09, 0.1, 0.12))
@@ -667,9 +649,10 @@ func _hands(fore_z: float, one_piece := false) -> void:
     if one_piece:
         _build_left_hand(glove, fore_z)
         arm_nodes["larm"] = _limb_new(sleeve, 0.05)
-        _rpart("rglove", _box(gun, Vector3(0.09, 0.1, 0.1), RIGHT_WRIST, glove))
-        arm_nodes["rarm"] = _limb_new(sleeve, 0.05)
         _update_arms()
+        _box(gun, Vector3(0.09, 0.1, 0.1), Vector3(0.0, -0.1, 0.12), glove)
+        var ra := _limb_new(sleeve, 0.05)
+        _limb_set(ra, ARM_BACK_R, RIGHT_WRIST)
         return
     _rpart("lglove", _box(gun, Vector3(0.09, 0.09, 0.16), Vector3(-0.02, -0.07, fore_z), glove))
     _rpart("larm", _box(gun, Vector3(0.1, 0.1, 0.34), Vector3(-0.09, -0.16, fore_z + 0.24), sleeve))
@@ -770,8 +753,7 @@ func _build_sniper_model() -> void:
     _rpart("mag", _box(gun, Vector3(0.036, 0.13, 0.05), Vector3(0, -0.1, 0.0), pl))  # magazine
     _box(gun, Vector3(0.036, 0.12, 0.05), Vector3(0, -0.09, 0.14), pl)           # grip
     _box(gun, Vector3(0.055, 0.1, 0.34), Vector3(0, -0.01, 0.32), tanm)          # stock
-    _rpart("spare", _box(gun, Vector3(0.036, 0.13, 0.05), Vector3(-0.2, -0.2, -0.3), pl))
-    _hands(-0.38, true)
+    _hands(-0.38)
     _add_muzzle(-0.92, 0.035)
 
 # BREACHER shotgun: wide receiver, fat barrel, tube magazine and pump.
@@ -786,7 +768,7 @@ func _build_shotgun_model() -> void:
     _rpart("shell", _box(gun, Vector3(0.025, 0.025, 0.07), Vector3(0.2, -0.02, -0.15), tanm))
     _box(gun, Vector3(0.04, 0.13, 0.05), Vector3(0, -0.1, 0.1), pl)
     _box(gun, Vector3(0.05, 0.1, 0.22), Vector3(0, 0.0, 0.33), tanm)
-    _hands(-0.36, true)
+    _hands(-0.36)
     _add_muzzle(-0.5, 0.04)
 
 # HAWK DMR: tan handguard, muzzle brake, flat optic on a rail, angled magazine and cheek-riser stock.
@@ -810,17 +792,12 @@ func _build_marksman_model() -> void:
     _box(gun, Vector3(0.038, 0.12, 0.05), Vector3(0, -0.09, 0.13), pl)           # grip
     _box(gun, Vector3(0.05, 0.08, 0.26), Vector3(0, -0.01, 0.3), tanm)           # stock
     _box(gun, Vector3(0.04, 0.03, 0.12), Vector3(0, 0.03, 0.22), gm)             # cheek riser
-    _rpart("spare", _box(gun, Vector3(0.034, 0.17, 0.05), Vector3(-0.2, -0.2, -0.3), pl))
-    _hands(-0.3, true)
+    _hands(-0.3)
     _add_muzzle(-0.8, 0.03)
 
 # ---------- reload animations: each weapon moves its own named parts (p goes 0 -> 1 over the reload) ----------
 var mag_dropped := false     # the thrown magazine has been spawned this reload
 var throw_land := Vector3.ZERO   # world point where the thrown magazine lands
-var shell_total := 0            # shells to load in this reload
-var shells_added := 0           # shells loaded so far in this reload
-var reload_fire_req := false    # fire was pressed during the reload
-var shot_queued := false        # shotgun: a tap came in during the cooldown
 var rparts := {}   # part name -> node that moves during a reload
 var rrest := {}    # part name -> [position, rotation] at rest
 var scope_body: Array = []   # scope parts hidden while aiming through the scope
@@ -1030,185 +1007,6 @@ func _pose_lmg(p: float) -> Vector3:
     var jolt := _hold(t, 2.05, 2.10, 2.14, 2.18)
     return Vector3(-0.08 * pull1 - 0.06 * pull2 + 0.03 * jolt, 0.0, 0.04 * pull1 + 0.10 * pull2)
 
-# LONGSHOT (sniper) reload: the gun rolls to show the well, the magazine drops straight down,
-# the left hand fetches a fresh magazine from the body, then the right hand cycles the bolt.
-func _pose_sniper(p: float) -> Vector3:
-    var t: float = p * float(WEAPONS["sniper"]["reload"])
-    var M: Vector3 = rrest["mag"][0]          # magazine in the well
-    var Rg: Vector3 = rrest["lglove"][0]      # left hand at the forward grip
-    var RR: Vector3 = rrest["rglove"][0]      # right hand at the grip
-    var B0: Vector3 = rrest["bolt"][0]        # bolt handle at rest
-    var G := Vector3(-0.04, -0.12, 0.0)       # left hand on the magazine
-    var D: Vector3 = M - G                    # magazine offset while held
-    var BODY := Vector3(0.05, -0.95, 0.2)     # hand drops to the body, out of view
-    var BODY2 := Vector3(0.05, -0.6, 0.2)     # hand pulls the fresh magazine up
-    var UP := Vector3(0.0, 0.02, 0.0)         # seating push
-    var BK: Vector3 = B0 + Vector3(0.05, 0.0, 0.0)   # right hand grips beside the bolt handle
-    var BACK := Vector3(0.0, 0.0, 0.1)        # bolt pulled back
-
-    # Left hand: reach to the well, fetch from the body, seat, return to the handguard.
-    _abs_keys("lglove", t, [0.0, 0.20, 0.40, 0.70, 0.90, 1.20, 1.30, 1.35, 1.45, 3.0],
-        [Rg, G, G, BODY, BODY2, G, G + UP, G, Rg, Rg])
-
-    # Magazine: falls straight down between 0.2 and 0.4 s, then the fresh one sits in the well.
-    var g: Transform3D = gun.global_transform
-    var floor_w: Vector3 = g * M
-    floor_w.y = main.ground_height(floor_w.x, floor_w.z) + 0.03
-    var land: Vector3 = g.affine_inverse() * floor_w
-    var mag_pos: Vector3
-    if t < 0.40:
-        mag_pos = _keys(t, [0.0, 0.20, 0.40], [M, M, land])
-    else:
-        mag_pos = M + UP * _hold(t, 1.20, 1.30, 1.33, 1.40)
-    (rparts["mag"] as Node3D).position = mag_pos
-    _vis("mag", t < 0.40 or t >= 1.20)
-    if t >= 0.40 and not mag_dropped:
-        mag_dropped = true
-        _drop_world_part(Vector3(0.036, 0.13, 0.05), Color(0.09, 0.1, 0.11), Vector3(0.0, 0.0, 0.15), floor_w)
-
-    # Fresh magazine: rides in the left hand from the body to the well.
-    _abs_keys("spare", t, [0.70, 0.90, 1.20], [BODY + D, BODY2 + D, M])
-    _vis("spare", t >= 0.70 and t < 1.20)
-
-    # Right hand: leaves the grip, cycles the bolt, returns to the grip. The bolt moves with the hand.
-    var tR := [0.0, 1.45, 1.55, 1.75, 1.90, 2.10, 2.60, 3.0]
-    _abs_keys("rglove", t, tR, [RR, RR, BK, BK + BACK, BK, BK, RR, RR])
-    _abs_keys("bolt", t, tR, [B0, B0, B0, B0 + BACK, B0, B0, B0, B0])
-
-    # Gun rolls about 10 degrees to show the well, then comes back level for aim.
-    return Vector3(0.0, 0.0, 0.17 * _hold(t, 0.0, 0.20, 2.10, 2.60))
-
-# HAWK (DMR) reload, 2.2 s: the gun rolls to show the well, the left hand pulls the magazine down,
-# winds up and flicks it away. It flies in an arc with a spin and lands. The hand fetches a fresh
-# magazine from the body and seats it, then the right hand pulls the charging handle back.
-func _pose_marksman(p: float) -> Vector3:
-    var t: float = p * float(WEAPONS["marksman"]["reload"])
-    var M: Vector3 = rrest["mag"][0]          # magazine in the well
-    var MR: Vector3 = rrest["mag"][1]         # its angled rest rotation
-    var Rg: Vector3 = rrest["lglove"][0]      # left hand at the forward grip
-    var RR: Vector3 = rrest["rglove"][0]      # right hand at the grip
-    var CH: Vector3 = rrest["charge"][0]      # charging handle at rest
-    var G := Vector3(-0.04, -0.13, -0.02)     # left hand on the magazine
-    var P := Vector3(-0.04, -0.27, 0.02)      # hand pulls the magazine down
-    var W := Vector3(-0.12, -0.22, 0.22)      # windup: hand back toward the shoulder
-    var F := Vector3(-0.20, -0.20, -0.20)     # flick: hand snaps forward and releases
-    var B := Vector3(0.05, -0.95, 0.2)        # hand drops to the body, out of view
-    var B2 := Vector3(0.05, -0.6, 0.2)        # hand pulls the fresh magazine up
-    var UP := Vector3(0.0, 0.02, 0.0)         # seating push
-    var D: Vector3 = M - G                    # magazine offset while held
-    var CHG: Vector3 = CH + Vector3(0.0, -0.02, 0.0)   # right hand on the charging handle
-    var BACK := Vector3(0.0, 0.0, 0.08)       # charging handle pulled back
-
-    # Left hand: grip, pull down, wind up, flick away, fetch from the body, seat, return to the handguard.
-    var tL := [0.0, 0.20, 0.40, 0.50, 0.58, 0.64, 0.95, 1.05, 1.25, 1.33, 1.40, 1.50, 2.2]
-    var vL := [Rg, G, G, P, W, F, B, B2, G, G + UP, G, Rg, Rg]
-    var hand: Vector3 = _keys(t, tL, vL)
-    (rparts["lglove"] as Node3D).position = hand
-
-    # Magazine: stays in the well, rides the hand while pulled, is thrown in an arc, then the fresh one seats.
-    var g: Transform3D = gun.global_transform
-    var mag: Node3D = rparts["mag"]
-    if t < 0.20:
-        mag.position = M
-        mag.rotation = MR
-    elif t < 0.64:
-        mag.position = hand + D
-        mag.rotation = MR
-    elif t < 1.10:
-        var u := clampf((t - 0.64) / 0.46, 0.0, 1.0)
-        var start: Vector3 = g * (F + D)
-        var world := start.lerp(throw_land, u) + Vector3(0.0, 0.4 * 4.0 * u * (1.0 - u), 0.0)   # gravity-like arc
-        mag.position = g.affine_inverse() * world
-        mag.rotation = Vector3(u * TAU * 2.0, u * 0.6, 0.0)                                       # tumbling spin
-    else:
-        mag.position = M + UP * _hold(t, 1.25, 1.33, 1.36, 1.42)
-        mag.rotation = MR
-    _vis("mag", t < 1.10 or t >= 1.25)
-    if t >= 1.10 and not mag_dropped:
-        mag_dropped = true
-        _drop_world_mag(Vector3(0.034, 0.17, 0.05))
-
-    # Fresh magazine: rides in the hand from the body to the well.
-    (rparts["spare"] as Node3D).position = hand + D
-    _vis("spare", t >= 0.95 and t < 1.25)
-
-    # Right hand: reaches up, pulls the charging handle back, lets go, returns to the grip.
-    var tR := [0.0, 1.40, 1.52, 1.66, 1.76, 2.00, 2.2]
-    _abs_keys("rglove", t, tR, [RR, RR, CHG, CHG + BACK, CHG, RR, RR])
-    _abs_keys("charge", t, tR, [CH, CH, CH, CH + BACK, CH, CH, CH])
-
-    # Gun rolls about 6 degrees to show the well, then comes back level.
-    return Vector3(0.0, 0.0, 0.10 * _hold(t, 0.0, 0.20, 1.25, 1.40))
-
-# BREACHER (shotgun) reload timing, in seconds.
-const SHELL_START := 0.25   # gun tilts up before the first shell
-const SHELL_T := 0.36       # one shell cycle
-const PUMP_T := 0.30        # pump after the last shell
-
-# BREACHER (shotgun) reload: one shell at a time. Each shell goes in when its cycle ends, so the
-# player can stop after any shell by pressing fire, which fires straight away.
-func _shotgun_reload_step(dt: float) -> Vector3:
-    if hud.firing and not was_firing:
-        reload_fire_req = true
-    reload_t += dt
-    var loaded_end: float = SHELL_START + float(shell_total) * SHELL_T
-    while shells_added < shell_total and reload_t >= SHELL_START + float(shells_added + 1) * SHELL_T:
-        shells_added += 1
-        mag += 1
-        reserve -= 1
-        hud.set_ammo(mag, reserve)
-        if reload_fire_req:
-            _end_shotgun_reload(true)
-            return Vector3.ZERO
-    if reload_t >= loaded_end + PUMP_T:
-        _end_shotgun_reload(false)
-        return Vector3.ZERO
-    hud.set_reload(true, clampf(reload_t / (loaded_end + PUMP_T), 0.0, 1.0))
-    return _pose_shotgun(reload_t, loaded_end)
-
-func _end_shotgun_reload(shoot: bool) -> void:
-    reloading = false
-    reload_fire_req = false
-    hud.set_ammo(mag, reserve)
-    if shoot and mag > 0:
-        shot_queued = true
-
-# BREACHER pose: the gun tilts up and to the left, the left hand takes each shell from the body,
-# carries it to the loading port on the left of the receiver, pushes it in and returns to the body.
-# After the last shell the right hand works the pump and the left hand returns to the handguard.
-func _pose_shotgun(t: float, loaded_end: float) -> Vector3:
-    var B := Vector3(0.05, -0.95, 0.2)        # hand at the body, out of view
-    var Rg: Vector3 = rrest["lglove"][0]      # left hand at the forward grip
-    var RR: Vector3 = rrest["rglove"][0]      # right hand at the grip
-    var PORT := Vector3(-0.045, 0.0, -0.05)   # loading port on the left side of the receiver
-    var PUSH := Vector3(0.0, 0.0, -0.03)      # pushing the shell in
-    var SH := Vector3(0.0, 0.03, -0.03)       # shell held in the fingers
-    var P0: Vector3 = rrest["pump"][0]        # pump forend at rest
-    var PK := P0 + Vector3(0.0, -0.02, 0.0)   # right hand on the pump
-    var BACKP := Vector3(0.0, 0.0, 0.08)      # pump pulled back
-
-    var hand: Vector3
-    var shell_on := false
-    if t < SHELL_START:
-        hand = _keys(t, [0.0, SHELL_START], [Rg, B])
-    elif t < loaded_end:
-        var i := int((t - SHELL_START) / SHELL_T)
-        var c := (t - SHELL_START) - float(i) * SHELL_T
-        hand = _keys(c, [0.0, 0.20, 0.25, 0.30, SHELL_T], [B, PORT, PORT + PUSH, PORT, B])
-        shell_on = c >= 0.02 and c < 0.24
-    else:
-        hand = _keys(t - loaded_end, [0.0, PUMP_T], [B, Rg])
-    (rparts["lglove"] as Node3D).position = hand
-    (rparts["shell"] as Node3D).position = hand + SH
-    _vis("shell", shell_on)
-
-    var tp := t - loaded_end
-    (rparts["rglove"] as Node3D).position = _keys(tp, [0.0, 0.10, 0.16, 0.22, 0.30], [RR, PK, PK + BACKP, PK, RR])
-    (rparts["pump"] as Node3D).position = P0 + BACKP * _hold(tp, 0.10, 0.16, 0.16, 0.22)
-
-    var tilt := _hold(t, 0.0, SHELL_START, loaded_end, loaded_end + 0.25)
-    return Vector3(0.2 * tilt, 0.0, -0.1 * tilt)
-
 func _reload_pose(p: float) -> Vector3:
     match cur:
         "pistol":
@@ -1219,7 +1017,9 @@ func _reload_pose(p: float) -> Vector3:
         "lmg":
             return _pose_lmg(p)
         "sniper":
-            return _pose_sniper(p)
+            _move("mag", p, 0.0, 0.25, 0.7, 0.9, Vector3(0, -0.2, 0.0))
+            _move("bolt", p, 0.3, 0.38, 0.42, 0.5, Vector3(0, 0, 0.1))
+            return Vector3(-0.08 * _hold(p, 0.3, 0.38, 0.42, 0.5), 0, 0)
         "shotgun":
             if rparts.has("shell"):
                 var sh: Node3D = rparts["shell"]
@@ -1229,7 +1029,9 @@ func _reload_pose(p: float) -> Vector3:
             var tilt := _hold(p, 0.0, 0.1, 0.45, 0.55)
             return Vector3(0.2 * tilt, 0, 0.1 * tilt)
         "marksman":
-            return _pose_marksman(p)
+            _move("mag", p, 0.0, 0.3, 0.65, 0.95, Vector3(0, -0.2, 0.0))
+            _move("charge", p, 0.8, 0.85, 0.9, 0.98, Vector3(0, 0, 0.08))
+            return Vector3(0, 0, 0.1 * _hold(p, 0.0, 0.3, 0.65, 0.95))
         "assault":
             return _pose_assault(p)
         _:
